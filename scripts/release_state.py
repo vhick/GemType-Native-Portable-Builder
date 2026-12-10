@@ -20,7 +20,8 @@ def verify_release(record,plan,sums):
     if record.get('draft') or record.get('prerelease') or MARKER not in (record.get('body') or '') or record.get('tag_name')!=plan['tag']: raise ValueError('RELEASE_TAG_COLLISION_OR_INCOMPLETE')
     assets=record['assets']; by={a['name']:a for a in assets}
     if len(assets)!=2 or set(by)!={plan['filename'],'SHA256SUMS.txt'}: raise ValueError('RELEASE_ASSET_SET_MISMATCH')
-    m=re.fullmatch(rb'([0-9a-f]{64})  '+re.escape(plan['filename'].encode())+rb'\n',sums)
+    # Shared publisher v1.1.1 emits ONE ASCII space and LF; local test sums use two.
+    m=re.fullmatch(rb'([0-9a-f]{64}) '+re.escape(plan['filename'].encode())+rb'\n',sums)
     if not m: raise ValueError('RELEASE_CHECKSUM_FORMAT')
     import hashlib
     for name,digest in [(plan['filename'],m[1].decode()),('SHA256SUMS.txt',hashlib.sha256(sums).hexdigest())]:
@@ -61,8 +62,8 @@ def reuse_test(repo,plan):
             info,digest=validate(Path(t),plan['input_sha256'])
             DIST.mkdir(exist_ok=True)
             for p in Path(t).iterdir(): shutil.copy2(p,DIST/p.name)
-            summary(f'Reused validated test run {rid}; SHA256 `{digest}`.')
-            return True
+            summary(f'Reused validated test run {rid}; SHA256 `{digest}`. Download: https://github.com/{repo}/actions/runs/{rid}/artifacts/{a["id"]}')
+            return (a['id'], rid)
     return False
 
 def main():
@@ -73,14 +74,18 @@ def main():
     existing=find_release(repo,plan)
     if existing:
         summary(f'Existing managed release verified: {plan["tag"]} (SHA256 `{existing}`). No overwrite.')
+    reused=None
     if existing and not force: mode='skip'
-    elif not force and reuse_test(repo,plan): mode='reuse'
+    elif not force and (reused:=reuse_test(repo,plan)): mode='reuse'
     else: mode='build'
     # An unchecked/review-blocked/forced existing release remains a test output.
     allowed=publish and review_ok and not existing and mode!='skip'
     if publish and not review_ok and not existing: summary('Production approval missing or changed. Building test output only; review before publishing.')
     if existing and force: summary('Forced rebuild is test-only; existing release remains unchanged.')
     output('mode',mode); output('publish_allowed',str(allowed).lower())
+    if reused:
+        output('reused_id',reused[0]); output('reused_run',reused[1])
     summary(f'Build identity `{plan["input_sha256"]}`\n\nReview ID `{plan["review_id"]}`\n\nDecision: {mode}; publish allowed: {allowed}.')
+    if publish and not review_ok and not existing: summary('Compare source_contract, dependency_review and major versions in BUILD-INFO.json with your last accepted package. A new source commit alone does not invalidate approval.')
 
 if __name__=='__main__': main()

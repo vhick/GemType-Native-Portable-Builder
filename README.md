@@ -1,38 +1,43 @@
-# QuillRelay — Native Windows builder (GemType-derived), b1r5
+# QuillRelay — Native Windows builder (GemType-derived), b1r6
 
-Independent modified build based on GemType by Ripon Chandra Malo (Matily), https://github.com/riponcm/GemType. Not endorsed by upstream. Windows x64, actual application EXE, no launcher or installer. b1r4 is the December 10, 2026 user-confirmed working build/functionality baseline; host filesystem containment was explicitly confirmed on b1r2. b1r5 changes build orchestration and publication only. Windows b1r5 CI and live publication have not yet been tested.
+Independent modified build based on GemType by Ripon Chandra Malo (Matily), https://github.com/riponcm/GemType. Not endorsed by upstream. Windows x64, actual application EXE, no launcher or installer. b1r4 is the December 10, 2026 user-confirmed working build/functionality baseline; host filesystem containment was explicitly confirmed on b1r2. b1r6 is based on the b1r5 consolidated kit. It changes source approval and artifact/release orchestration, not the application storage or clipboard adapters. Local synthetic tests are not live Windows/publishing verification.
 
 ## Update your existing GitHub Desktop repository
-1. Back up b1r4 builder and working application (including Data). Download and extract this consolidated b1r5 kit.
-2. Open the existing GemType-Native-Portable-Builder repository in GitHub Desktop. Press Ctrl+Shift+F to open its local folder. Copy all kit files directly into this folder, replacing existing files. Keep `.git` intact. Verify `.gitattributes` and `.github/workflows/native.yml` are included.
-3. Commit all changes with summary `b1r5 - Production automation and safe release reuse`. Click **Push origin**. Confirm `config.json` says b1r5 on GitHub.
-4. Open Actions > Native Windows build and publish > Run workflow. Select the default branch; leave both `publish` and `force_rebuild` off. Start a new workflow, not a rerun of b1r4.
-5. Download `native-validated-<build ID>` and `native-evidence` after successful validation. The artifact contains a separate native ZIP plus SHA256SUMS.txt. Extract the inner ZIP in a new writable folder. Start `QuillRelay.exe` directly. See docs/ACCEPTANCE.md and docs/USER-GUIDE.md.
-6. Complete the manual review, including b1r4 Data migration and supported Electron checks. In the successful run Summary, copy the **Review ID** (not the ZIP SHA256 or Build identity). In repository Settings > Secrets and variables > Actions > Variables, choose New repository variable. Name `NATIVE_APPROVED_REVIEW`; value = that exact Review ID. Save. This is a repository variable, not a secret, and is not a credential.
-7. Start a fresh workflow with `publish` checked, `force_rebuild` unchecked. If matching validated test output still exists it is reused automatically. Otherwise the workflow resolves and builds current compatible inputs and revalidates them; publication is allowed only for the approved review boundary. Open Releases to confirm the ZIP and checksum appear. See docs/PRODUCTION.md for details and limitations.
+1. Back up the working builder and application, including Data. Extract this consolidated kit.
+2. Open the existing GemType-Native-Portable-Builder repository in GitHub Desktop. Press Ctrl+Shift+F. Copy all extracted files directly into the repository root, replacing existing files. Keep `.git` intact. Include `.gitattributes` and `.github/workflows/native.yml`.
+3. Commit with summary `b1r6 - Smart approval and storage optimization`. Click **Push origin**. Check that `config.json` says `b1r6` on GitHub.
+4. Open Actions > Native Windows build and publish > Run workflow. Select the default branch; leave both `publish` and `force_rebuild` unchecked. Start a new run, not a rerun of an old revision.
+5. Download `native-validated-<build ID>` (or follow the existing artifact link in Summary if reused). The only artifact contains the Native ZIP and SHA256SUMS.txt. No separate evidence artifact: BUILD-INFO.json, WINDOWS-SMOKE.json and corresponding source/lockfile are inside the application ZIP. Extract in a new writable folder, launch `QuillRelay.exe` directly. Complete docs/ACCEPTANCE.md, including b1r4 Data migration, host containment and real functionality tests.
+6. Copy the **Review ID** from the successful run Summary, not the Build identity or ZIP digest. In Settings > Secrets and variables > Actions > Variables, create or edit repository variable `NATIVE_APPROVED_REVIEW` using that value. Save. A b1r5 approval is not valid for b1r6. This variable is not a secret or credential.
+7. Start another fresh workflow with `publish` checked, `force_rebuild` unchecked. A compatible, exact existing test artifact is downloaded directly by the publisher (no new transfer upload). If absent, a fresh validated package is transferred through a one-day temporary artifact. After release verification, the consumed artifact is deleted automatically. Confirm the ZIP and SHA256SUMS.txt in Releases. See docs/PRODUCTION.md.
 
 ## First-time GitHub Desktop setup
-Use File > New repository, name GemType-Native-Portable-Builder, select your preferred parent directory, and leave generated README, gitignore and license options off. Create repository, open local folder with Ctrl+Shift+F, and extract this kit into its root. Commit all files and Publish repository (private recommended). No fork, PAT, or local compiler required. Continue from step 4 above. If Actions are disabled, enable them subject to repository/organization policy. The publisher job has explicit contents: write; the build job is read-only. No need to give all workflows write access.
+File > New repository; name GemType-Native-Portable-Builder; choose your preferred parent directory; leave generated README, gitignore and license options off. Create repository, open folder with Ctrl+Shift+F, and extract this kit into its root. Commit and Publish repository (private recommended). No fork, PAT or local compiler required. Continue from step 4 above. If Actions are disabled, enable them subject to repository/organization policy. Build job is read-only; publisher explicitly requests contents: write and actions: write for exact-artifact cleanup. No global write-permission change needed.
 
-## Workflow controls
+## Workflow options
 | Input | Default | Behavior |
 |---|---|---|
-| publish | false | Test only unless explicitly enabled and review ID matches |
-| force_rebuild | false | Ignore reusable test packages and compile; never overwrite a verified existing release |
+| publish | false | Test only unless explicitly enabled and compatibility approval matches |
+| force_rebuild | false | Compile instead of reuse; never overwrite existing release |
 
-If publish is on but approval is missing or different, a validated test artifact is produced instead; the run summary explains why no release was published. Existing verified release is skipped unless force is on; a forced rebuild of an existing release is test-only. Test artifacts expire after seven days. Publishing uses a one-day transfer artifact to isolate the write token from source/dependency execution. No automatic pruning. Repository visibility is unchanged.
+- Test or review-required build: one validated artifact, three-day retention; no separate diagnostics artifact. Existing eligible test output is reused without another upload.
+- Approved production: exact previous test artifact reused directly, or a one-day transfer artifact for a fresh build. Delete the consumed artifact after verifying the release. No retained duplicate on successful cleanup.
+- Identical verified release: skip without new upload unless force is selected. Force with an existing release is intentionally test-only.
+- Build/security/portability failure: no package artifact. Logs/Summary are diagnostic evidence.
+- Publishing or cleanup failure: recovery artifact may remain until expiry; inspect Summary and the release before retrying. Never delete unrelated artifacts or releases. No automatic release pruning or visibility change.
+
+## Smart compatibility approval
+The exact Build identity still includes upstream commit, version, lock, runner/toolchain and builder files. A new source commit alone no longer changes the Review ID. Instead, the compatibility contract covers pristine tracked paths, file contents and modes, manifest settings except the exact desktop version, both desktop and release major versions, license/notice/trademark files, dependency families/topology/source/metadata, runtime/toolchain majors and builder files. Explicit root README.md, CHANGELOG.md, CHANGES.md and RELEASE_NOTES.md and the raw npm lock are excluded from the source contract; lock compatibility and exact checksum are evaluated separately. Compatible version-only/documentation releases and lock updates within the approved boundary can reuse approval; **actual JavaScript/HTML, asset, test, manifest settings, or other unclassified source changes still require review**. No classifier can prove arbitrary changed code safe. A version number by itself never authorizes publication. Compare BUILD-INFO.json's source_contract and dependency_review to the accepted copy for diagnostics. See docs/PRODUCTION.md.
 
 ## Compatibility and maintenance
-The b1r4 portable-init.js, adapt.py, runtime_policy.py, self-test.js and icons are preserved byte-for-byte. Electron resolution uses the official three stable major lines, selects the latest patch within reviewed compatibility (maximum major 45), and aligns electron-builder 26.x >=26.18.1. Lock reconciliation and engine-strict checks remain in place. Node derives from upstream declarations with Node 22 fallback. New major lines outside the reviewed ceiling fail for maintenance, not silent downgrade. UTF-8 and LF/CRLF protections remain. See docs/RUNTIME-MIGRATION.md and docs/SOURCE-AUDIT.md.
+The b1r4 portable-init.js, adapt.py, runtime_policy.py, self-test.js and icons remain byte-identical. Supported Electron patches are resolved dynamically within reviewed major ceiling 45; electron-builder 26.x >=26.18.1; Node follows upstream declarations with Node 22 fallback. Major versions outside the reviewed ceiling fail for maintenance. UTF-8 and LF/CRLF protections remain. Keep old releases and Data backups. Never assume profile downgrade compatibility. Do not share configured Data or keys. Upstream plaintext API-key storage and renderer Node integration remain security limitations; supported Electron does not constitute a full security audit. Unsigned binaries; never disable security protections.
 
-Exact input fingerprints cover source commit, declared/resolved toolchain, npm lock, runner image, builder files, publisher identity and dependency compatibility. A separate review fingerprint requires renewed acceptance for any upstream commit, builder file, dependency topology/major (minor for 0.x), Electron/packager/Node/npm major change. Some dependency patch releases can introduce new dependencies and therefore trigger review. It is intentionally conservative. Same review boundary does not promise byte-identical binaries; fresh compatible builds still run mandatory tests. Use the exact prior artifact when available. Runner and registry changes can alter the exact input fingerprint, so duplicate skipping is conditional.
-
-Keep successful release ZIPs and the corresponding source/lock records. To roll back, use the previous application's original Data backup; never assume backward profile compatibility. Do not share API keys or configured Data. Supported Electron is not a full security audit: upstream uses plaintext API key storage and renderer Node integration. Review security and licensing before approval. Unsigned binaries; do not disable security protections.
-
-## Files and local checks
-- `scripts/build.py`: stable source resolution, exact lock preparation, Native compile and smoke tests, ZIP and provenance.
-- `scripts/release_state.py`: read-only release collision/digest checks and prior test reuse.
-- `scripts/publish_check.py`, `scripts/verify_output.py`: exact package, identity, support and review gates.
-- `scripts/adapt.py`, `scripts/runtime_policy.py`, `scripts/portable-init.js`, `scripts/self-test.js`: preserved b1r4 runtime implementation.
-- `docs/PRODUCTION.md`: initial review, routine runs, limitations and acceptance.
-- `tests/`: offline synthetic tests. Run `python -X warn_default_encoding -W error::EncodingWarning -m unittest discover -s tests -v`.
+## Files and tests
+- `scripts/build.py`: source, lock, identity, compile, Windows smoke, ZIP and provenance.
+- `scripts/source_review.py`: pristine source compatibility contract.
+- `scripts/release_state.py`: release collision checks, exact test reuse and publication decision.
+- `scripts/publish_check.py`, `scripts/verify_output.py`: package, identity, runtime support and review gates.
+- `scripts/cleanup_artifact.py`: exact handoff ownership and verified release cleanup.
+- `scripts/adapt.py`, `scripts/runtime_policy.py`, `scripts/portable-init.js`, `scripts/self-test.js`: preserved runtime implementation.
+- `docs/PRODUCTION.md`, `docs/ACCEPTANCE.md`, `docs/TROUBLESHOOTING.md`: maintenance and setup.
+- Local synthetic tests: `python -X warn_default_encoding -W error::EncodingWarning -m unittest discover -s tests -v`.

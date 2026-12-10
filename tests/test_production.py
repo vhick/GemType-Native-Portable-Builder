@@ -7,22 +7,23 @@ from publish_check import validate, check_identity, REQUIRED
 from release_state import verify_release, trusted_run, MARKER
 
 def fixture():
-    base={'repository':CFG['upstream'],'revision':CFG['revision'],'publisher_commit':CFG['publisher_commit'],'builder_repository':'owner/repo','commit':'a'*40,'desktop_version':'0.1.5','electron':'45.7.0','electron_builder':'26.18.1','node':'v22.1.0','npm':'10.1.0','builder_files':{'scripts/portable-init.js':'abc'},'dependency_review':{'node_modules/electron':'45'},'lock_sha256':'b'*64,'runner_image':'x'}
+    base={'repository':CFG['upstream'],'revision':CFG['revision'],'publisher_commit':CFG['publisher_commit'],'builder_repository':'owner/repo','commit':'a'*40,'release_tag':'v1.0.0','source_contract':{'policy':'native-source-contract-v1','files':{'desktop/main.js':{'sha256':'abc','mode':'100644'}}},'desktop_version':'0.1.5','electron':'45.7.0','electron_builder':'26.18.1','node':'v22.1.0','npm':'10.1.0','builder_files':{'scripts/portable-init.js':'abc'},'dependency_review':{'node_modules/electron':'45'},'lock_sha256':'b'*64,'runner_image':'x'}
     full=fingerprint(base); base.update(input_sha256=full,input_id=full[:16],review_id=review_identity(base),tag=f'portable-v0.1.5-{CFG["revision"]}-native-{full}',filename=f'QuillRelay-0.1.5-{CFG["revision"]}-native-x64-{full[:16]}.zip',runtime_supported=True,validation={k:True for k in ('windows_smoke','upstream_unit_tests','path_relocation','host_named_path_snapshot','clipboard_roundtrip','renderer_ipc')}); return base
 
 class ProductionTests(unittest.TestCase):
     def test_review_boundaries(self):
         b=fixture(); key=b['review_id']; self.assertEqual(review_identity(dict(b,electron='45.8.0',lock_sha256='changed',node='v22.9.0')),key)
-        for change in ({'commit':'c'*40},{'electron':'46.1.0'},{'builder_files':{'a':'changed'}},{'node':'v24.0.0'},{'dependency_review':{'new':'1'}}): self.assertNotEqual(review_identity(dict(b,**change)),key)
+        self.assertEqual(review_identity(dict(b,commit='c'*40,desktop_version='0.2.0',release_tag='v1.1.0')),key)
+        for change in ({'source_contract':{'files':{'new':'changed'}}},{'desktop_version':'1.0.0'},{'release_tag':'v2.0.0'},{'electron':'46.1.0'},{'builder_files':{'a':'changed'}},{'node':'v24.0.0'},{'dependency_review':{'new':'1'}}): self.assertNotEqual(review_identity(dict(b,**change)),key)
     def test_dependency_major_review(self):
-        self.assertEqual(dependency_review({'packages':{'':{},'a':{'version':'1.2.3'},'b':{'version':'0.4.5'}}}),{'a':'1','b':'0.4'})
+        self.assertEqual({k:v['family'] for k,v in dependency_review({'packages':{'':{},'a':{'version':'1.2.3'},'b':{'version':'0.4.5'}}}).items()},{'a':'1','b':'0.4'})
         with self.assertRaises(ValueError): dependency_review({'packages':{'a':{'version':'git'}}})
     def test_full_identity_and_tamper(self):
         b=fixture(); check_identity(b)
         with self.assertRaisesRegex(ValueError,'IDENTITY'): check_identity(dict(b,lock_sha256='tampered'))
         with self.assertRaisesRegex(ValueError,'INVALID_TAG'): check_identity(dict(b,tag='other'))
     def test_release_checks(self):
-        b=fixture(); sums=f'{"c"*64}  {b["filename"]}\n'.encode(); record={'tag_name':b['tag'],'body':MARKER,'draft':False,'prerelease':False,'assets':[{'name':b['filename'],'digest':'sha256:'+'c'*64,'size':100,'state':'uploaded'},{'name':'SHA256SUMS.txt','digest':'sha256:'+hashlib.sha256(sums).hexdigest(),'size':len(sums),'state':'uploaded'}]}
+        b=fixture(); sums=f'{"c"*64} {b["filename"]}\n'.encode(); record={'tag_name':b['tag'],'body':MARKER,'draft':False,'prerelease':False,'assets':[{'name':b['filename'],'digest':'sha256:'+'c'*64,'size':100,'state':'uploaded'},{'name':'SHA256SUMS.txt','digest':'sha256:'+hashlib.sha256(sums).hexdigest(),'size':len(sums),'state':'uploaded'}]}
         self.assertEqual(verify_release(record,b,sums),'c'*64)
         for change in ({'draft':True},{'body':'manual'},{'assets':record['assets'][:1]},{'assets':[dict(record['assets'][0],digest=None),record['assets'][1]]}):
             with self.assertRaises(ValueError): verify_release(dict(record,**change),b,sums)
@@ -54,8 +55,10 @@ class ProductionTests(unittest.TestCase):
         cases=[(False,False,None,False,'','build','false'),(True,False,None,False,'','build','false'),(True,False,None,True,review,'reuse','true'),(True,False,'digest',False,review,'skip','false'),(True,True,'digest',True,review,'build','false'),(True,True,None,True,review,'build','true'),(True,False,None,False,review,'build','true')]
         for publish,force,existing,reused,approval,mode,allowed in cases:
             env={'GITHUB_REPOSITORY':'owner/repo','GITHUB_REF_NAME':'main','DEFAULT_BRANCH':'main','WANT_PUBLISH':str(publish).lower(),'FORCE_REBUILD':str(force).lower(),'APPROVED_REVIEW':approval}
-            with self.subTest(publish=publish,force=force,existing=existing,reused=reused,approved=bool(approval)), patch.dict(os.environ,env), patch('release_state.read',return_value=plan), patch('release_state.find_release',return_value=existing), patch('release_state.reuse_test',return_value=reused) as reuse, patch('release_state.summary'), patch('release_state.output') as out:
-                main(); self.assertEqual(dict(c.args for c in out.call_args_list),{'mode':mode,'publish_allowed':allowed})
+            with self.subTest(publish=publish,force=force,existing=existing,reused=reused,approved=bool(approval)), patch.dict(os.environ,env), patch('release_state.read',return_value=plan), patch('release_state.find_release',return_value=existing), patch('release_state.reuse_test',return_value=(123,456) if reused else False) as reuse, patch('release_state.summary'), patch('release_state.output') as out:
+                main(); expected={'mode':mode,'publish_allowed':allowed}
+                if mode=='reuse': expected.update(reused_id=123,reused_run=456)
+                self.assertEqual(dict(c.args for c in out.call_args_list),expected)
                 if force or existing: reuse.assert_not_called()
     def test_workflow_controls_and_permissions(self):
         wf=(ROOT/'.github/workflows/native.yml').read_text(encoding='utf-8'); self.assertIn('force_rebuild:',wf); self.assertIn('publish:',wf); self.assertNotIn('test_run_id:',wf); self.assertNotIn('approved_sha256:',wf); self.assertIn('contents: write',wf); self.assertIn('needs: build',wf); self.assertIn('retention-days: 1',wf); self.assertEqual(wf.count("prune: 'false'"),2)

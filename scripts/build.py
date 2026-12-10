@@ -3,6 +3,7 @@ import hashlib, json, os, re, shutil, struct, subprocess, sys, time, zipfile
 from pathlib import Path
 from urllib.request import urlopen
 from adapt import adapt
+from source_review import tracked_contract
 from runtime_policy import supported_patches, choose_runtime, choose_builder, check_source, adapt_clipboard
 ROOT=Path(__file__).resolve().parents[1]; WORK=ROOT/'work'; SRC=WORK/'source'; DIST=ROOT/'dist'; EVID=ROOT/'evidence'
 CFG=json.loads((ROOT/'config.json').read_text(encoding='utf-8')); NAME=CFG['product']; PUB=CFG['publisher_commit']
@@ -115,7 +116,9 @@ def smoke(stage):
     try: launch(Path(drive+'/'),'read')
     finally: run(['subst',drive,'/D'])
     after=host_snapshot(); write(EVID/'host-paths.json',{'before':before,'after':after})
-    if before!=after: raise ValueError('HOST_PATH_CHANGE_REQUIRES_REVIEW (see evidence)')
+    if before!=after:
+        print('Changed named host paths:', json.dumps(sorted(k for k in set(before)|set(after) if before.get(k)!=after.get(k))))
+        raise ValueError('HOST_PATH_CHANGE_REQUIRES_REVIEW (see workflow log)')
     write(EVID/'runtime.json',results); return results
 
 def latest_electron():
@@ -163,25 +166,31 @@ def fingerprint(obj):
     return hashlib.sha256(json.dumps(obj,sort_keys=True,separators=(',',':')).encode('utf-8')).hexdigest()
 
 def dependency_review(lock):
-    # New/removed packages or major changes (minor for 0.x) require review.
+    # Track package topology, version family, registry package path and security-
+    # relevant lock metadata. Exact integrity/patch versions remain in lock_sha256.
     result={}
     for name,p in lock['packages'].items():
         if not name: continue
-        v=version(p.get('version',''))
+        raw=p.get('version',''); v=version(raw)
         if not v:
-            raw=p.get('version','')
             if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?',raw): raise ValueError('DEPENDENCY_VERSION_REVIEW_REQUIRED: '+name)
-            result[name]=raw  # Nonstandard semver: review any change, even a patch.
-        else: result[name]=f'{v[0]}.{v[1]}' if v[0]==0 else str(v[0])
+            family=raw
+        else: family=f'{v[0]}.{v[1]}' if v[0]==0 else str(v[0])
+        resolved=p.get('resolved','')
+        suffix='-'+raw+'.tgz'
+        source=resolved[:-len(suffix)]+'-{version}.tgz' if resolved.endswith(suffix) else resolved
+        result[name]={'family':family,'source':source,'metadata':{k:p[k] for k in ('name','license','hasInstallScript','hasShrinkwrap','bin','os','cpu','libc','optional','devOptional','inBundle','link') if k in p}}
     return result
 
 def review_identity(rec):
-    # Conservative boundary: any upstream source or builder change, runtime/tool major, or Node major requires review.
-    return fingerprint({'commit':rec['commit'],'builder_files':rec['builder_files'],'repository':rec['builder_repository'],'electron_major':version(rec['electron'])[0],'packager_major':version(rec['electron_builder'])[0],'node_major':version(rec['node'])[0],'npm_major':version(rec['npm'])[0],'dependency_review':rec['dependency_review']})
+    # Exact source commit remains in input_sha256, not the compatibility boundary.
+    return fingerprint({'source_contract':rec['source_contract'],'desktop_major':version(rec['desktop_version'])[0],'release_major':version(rec['release_tag'])[0],'builder_files':rec['builder_files'],'repository':rec['builder_repository'],'electron_major':version(rec['electron'])[0],'packager_major':version(rec['electron_builder'])[0],'node_major':version(rec['node'])[0],'npm_major':version(rec['npm'])[0],'dependency_review':rec['dependency_review']})
 
 def prepare():
     if os.name!='nt': raise ValueError('Windows runner required')
     rec=read(WORK/'source.json'); d=SRC/'desktop'; original=read(d/'package.json');
+    # Review pristine tracked files before modifying or executing upstream code.
+    rec['source_contract']=tracked_contract(SRC)
     # Preserve upstream tracked source before modifications.
     run(['git','archive','--format=zip','-o',WORK/'upstream-source.zip',rec['commit']],SRC)
     for f in ['LICENSE','NOTICE','TRADEMARK.md']: shutil.copy2(SRC/f,d/f)
@@ -209,6 +218,8 @@ def prepare():
     rec['filename']=f'{NAME}-{rec["desktop_version"]}-{CFG["revision"]}-native-x64-{rec["input_id"]}.zip'
     write(WORK/'plan.json',rec); write(EVID/'plan.json',rec)
     for k in ('tag','input_id','input_sha256','review_id','filename'): output(k,rec[k])
+    print('Compatibility source contract SHA256:',fingerprint(rec['source_contract']))
+    print('Dependency compatibility SHA256:',fingerprint(rec['dependency_review']))
 
 
 def build():

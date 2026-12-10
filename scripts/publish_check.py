@@ -1,7 +1,7 @@
 """Validate native packages without executing binaries; shared by reuse and publisher."""
 import json, os, re, sys, zipfile
 from pathlib import Path
-from build import ROOT, CFG, sha, output, latest_electron, version, builder_files, fingerprint, review_identity
+from build import ROOT, CFG, sha, output, latest_electron, version, builder_files, fingerprint, review_identity, write
 
 REQUIRED = {'QuillRelay.exe','BUILD-INFO.json','Corresponding-Source.zip','WINDOWS-SMOKE.json','LICENSE','NOTICE','TRADEMARK.md','resources/app.asar'}
 POST_PLAN = {'supported_electron_latest','runtime_supported','validation','input_sha256','input_id','review_id','tag','filename','runtime_policy'}
@@ -41,5 +41,11 @@ def main():
     if info['tag']!=os.environ['EXPECTED_TAG']: raise ValueError('TAG_MISMATCH')
     output('tag',info['tag']); output('title',f'QuillRelay {info["desktop_version"]} ({info["revision"]}, Native x64)')
     output('sha256',digest)
+    # Recheck immediately before publishing: never overwrite a conflicting release.
+    from release_state import find_release
+    existing=find_release(os.environ['GITHUB_REPOSITORY'],info)
+    if existing and existing!=digest: raise ValueError('RELEASE_CHANGED_SINCE_BUILD')
+    output('already_published',str(bool(existing)).lower())
+    write(ROOT/'publish-receipt.json',{'tag':info['tag'],'filename':info['filename'],'digest':digest})
 
 if __name__=='__main__': main()

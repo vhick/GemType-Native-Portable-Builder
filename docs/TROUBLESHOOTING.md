@@ -14,15 +14,21 @@
 - `CLIPBOARD_ADAPTER_DRIFT` / `ELECTRON_API_REVIEW_REQUIRED`: upstream changed source; review actual code before adjusting anchors.
 - `ELECTRON_PATCH_CHANGED_DURING_BUILD`: a newer patch appeared during build. Run again; the older package is not published.
 - `EBADENGINE`: inspect actual Node requirement in npm error and runtime-policy evidence; never disable engine strict.
-- Clipboard or renderer smoke failure: upload native-evidence and full logs. Do not disable smoke checks.
+- Clipboard or renderer smoke failure: upload full workflow logs and, if available, embedded BUILD-INFO.json / WINDOWS-SMOKE.json (no credentials). Do not disable smoke checks.
 
 ## b1r4 — Native storage integrity test fails on Windows
 
 If `test_native_storage_unchanged` reports `7dec1cb7...` instead of `5f8c3c18...`, the original source was converted to CRLF. b1r4 normalizes CRLF only for the source-baseline test and includes `.gitattributes` to enforce LF. Commit all updated files, including the new dotfile, then start a new workflow. Do not change global Git settings or disable the integrity test. Package SHA-256 verification remains byte-exact.
 
-## b1r5 production diagnostics
+## b1r6 production diagnostics
 - `MANUAL_REVIEW_REQUIRED` / review ID mismatch: complete the acceptance checklist on the new test ZIP; set repository variable NATIVE_APPROVED_REVIEW to the Review ID, not checksum. When approval is missing, the build is test-only.
 - `RELEASE_TAG_COLLISION_OR_INCOMPLETE`, `EXISTING_TAG_WITHOUT_RELEASE`, `RELEASE_ASSET_DIGEST_MISMATCH_OR_UNAVAILABLE`: stop and inspect the existing release/tag or API response. Do not delete unrelated releases or overwrite assets.
 - `PREPARED_INPUT_CHANGED`, `BUILD_IDENTITY_MISMATCH`, `TRANSFER_SHA256_MISMATCH`: do not publish; investigate provenance and artifact integrity.
 - Prior artifact missing/expired: new run may compile instead. Force rebuild bypasses test reuse, but never overwrites an existing verified release.
 - Publication skipped: read the run summary. An identical existing release or a missing approval is an expected skip, not a compilation error.
+
+- `SOURCE_SPECIAL_FILE_REVIEW_REQUIRED`, `SOURCE_CONTRACT_INCOMPLETE`, `SOURCE_INDEX_REVIEW_REQUIRED`: inspect the tracked source structure; do not weaken file checks.
+- `ARTIFACT_OWNERSHIP_MISMATCH`, `UNTRUSTED_ARTIFACT_RUN`, `TRANSFER_OWNERSHIP_MISMATCH`: refuse download/deletion; start a fresh run on the default branch and inspect metadata. A rerun of only failed jobs can have an old transfer attempt ID; use a fresh workflow.
+- `PUBLISHED_RELEASE_DIGEST_MISMATCH`, `RELEASE_CHANGED_SINCE_BUILD`: leave artifact intact; inspect release and compare exact checksum. Do not overwrite.
+- Cleanup API denied or interrupted: the release may already be valid. Check release assets and digest, then delete only the consumed artifact via its original workflow run if needed. Old artifacts are not swept automatically.
+- Reused test artifact: find its link in the run Summary; there is no new artifact on the current run.

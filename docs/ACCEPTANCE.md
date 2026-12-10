@@ -18,9 +18,14 @@ Manual checks before production (on disposable Windows VM or test account, not y
 - [ ] Repeat host filesystem inspection because Electron/Chromium has changed. Record new traces, including WER/Crashpad, if present.
 - [ ] Confirm upstream renderer risks are acceptable; a supported Electron version is not proof of complete application security.
 
-## b1r5 production acceptance
+## b1r6 production acceptance
 - [ ] Confirm the first run without publish creates the native test artifact and displays a review ID.
 - [ ] After completing the manual checks, set the repository variable as described in PRODUCTION.md.
 - [ ] Run with publish on. Confirm both publisher steps and the release assets/checksums.
 - [ ] Run again without force; identical inputs should skip an already validated release.
 - [ ] Keep the original b1r4 build and its Data backup.
+
+- [ ] Verify the successful test run has just one validated artifact, three-day retention; no separate evidence artifact.
+- [ ] Publish the accepted exact package: expect no new transfer if the previous artifact was reusable. Verify release SHA256 and confirm the consumed artifact disappears after cleanup.
+- [ ] Test approved fresh production when inputs change; only one temporary transfer, deleted after verified publication. Verify failure/cleanup logs if it remains.
+- [ ] Review ID: docs/version-only source changes and compatible lock updates can preserve approval; executable, licensing, manifest or major changes require review. Never approve based only on version number.
