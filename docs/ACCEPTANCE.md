@@ -1,5 +1,5 @@
 # Acceptance and release gate
-Automated Windows checks in the workflow: upstream mock API tests, x64 PE signature, required runtime payload, direct real app startup using a diagnostic switch, tray/hotkey and popup loading, first-run Settings UI, real settings write/read, restart, folder move and SUBST drive alias, named host-path snapshot, ZIP CRC, source archive, SHA256. A diagnostic switch is for tests only and not needed for normal use. It never makes an API request. Host-path snapshot is limited to named directories and filename inventory; it is not a full disk/registry trace. A runner GUI or hotkey conflict can fail the test; do not bypass it.
+Automated Windows checks in the workflow: upstream mock API tests, x64 PE signature, required runtime payload, direct real app startup using a diagnostic switch, tray/hotkey and popup loading, first-run Settings UI, real settings write/read, clipboard text roundtrip and clear, renderer IPC, restart, folder move and SUBST drive alias, named host-path snapshot, ZIP CRC, source archive, SHA256. A diagnostic switch is for tests only and not needed for normal use. It never makes an API request. Host-path snapshot is limited to named directories and filename inventory; it is not a full disk/registry trace. A runner GUI or hotkey conflict can fail the test; do not bypass it.
 
 Manual checks before production (on disposable Windows VM or test account, not your main profile):
 - [ ] Verify ZIP SHA256 and BUILD-INFO.json, Electron current supported patch, upstream license and required attribution, independent name/icon, unsigned status and security review. Check dependency vulnerability and Chromium/Electron advisories. If unsupported, stop.
@@ -10,3 +10,10 @@ Manual checks before production (on disposable Windows VM or test account, not y
 - [ ] Check single-instance handling, tray quit, read-only location failure (no host fallback), and crash/settings recovery. On a test copy only, simulate corrupt settings and confirm it is not silently reset.
 - [ ] Backup previous accepted Data; extract new build to a clean directory and copy Data as documented. Verify existing settings, then rollback using the previous backup. First release: test reinstall/re-extraction and relocation; record that actual cross-version migration has no prior baseline.
 - [ ] Preserve evidence privately (screenshots with API keys masked, trace, versions, date, exact ZIP digest). Only then check acceptance_complete and publish the exact ZIP, provided security gate passes. No production claim from static checks alone.
+
+## b1r3 upgrade-specific acceptance
+- [ ] Verify the resolved Electron runtime in BUILD-INFO.json and runtime-policy.json. Confirm the actual runtime matches the Windows smoke evidence.
+- [ ] Test b1r3 with a clean profile before copying b1r2 Data. Quit both copies; keep an untouched b1r2 backup. Copy Data, launch b1r3, verify settings, hotkey and real copy/replace flow. Do not use a migrated profile with b1r2.
+- [ ] Check clipboard restoration with ordinary text; upstream only preserves text, not every format. Test every writing action using a disposable key and non-sensitive sample text.
+- [ ] Repeat host filesystem inspection because Electron/Chromium has changed. Record new traces, including WER/Crashpad, if present.
+- [ ] Confirm upstream renderer risks are acceptable; a supported Electron version is not proof of complete application security.

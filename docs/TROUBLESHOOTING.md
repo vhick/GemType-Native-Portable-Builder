@@ -7,3 +7,11 @@
 - `ELECTRON_EOL_OR_OUTDATED_PATCH`: upstream Electron dependency is unsupported or behind the latest patch. Wait for a compatible source update or develop and separately validate an explicit dependency migration. The original Electron 33 build is test-only.
 - `BUILDER_CHANGED_SINCE_TEST`: rerun test on default branch and approve its digest. If artifact expired, run test again. If publisher rejects an existing tag, do not overwrite; retain existing release. A different actual dependency/runner input yields a new fingerprint; for a deliberately changed build increment builder revision.
 - If Windows flags unsigned software, do not disable Defender/SmartScreen or other safeguards; inspect source and signing status and consult local policy. Use a test VM.
+
+## b1r3 runtime migration
+- `ELECTRON_REGISTRY_SYNC_PENDING`: official release not yet published to npm; retry a fresh run after registry synchronization. No older-runtime fallback.
+- `NO_REVIEWED_SUPPORTED_ELECTRON`: no supported major remains in the reviewed range; inspect breaking changes before raising the ceiling in config.json.
+- `CLIPBOARD_ADAPTER_DRIFT` / `ELECTRON_API_REVIEW_REQUIRED`: upstream changed source; review actual code before adjusting anchors.
+- `ELECTRON_PATCH_CHANGED_DURING_BUILD`: a newer patch appeared during build. Run again; the older package is not published.
+- `EBADENGINE`: inspect actual Node requirement in npm error and runtime-policy evidence; never disable engine strict.
+- Clipboard or renderer smoke failure: upload native-evidence and full logs. Do not disable smoke checks.

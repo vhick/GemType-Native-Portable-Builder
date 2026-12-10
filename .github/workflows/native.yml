@@ -49,14 +49,14 @@ jobs:
           node-version: ${{ steps.source.outputs.node }}
       - name: Build and run native portability checks
         run: python scripts/build.py build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: native-validated
           path: dist/*
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: ${{ always() }}
         with:
           name: native-evidence
@@ -88,7 +88,7 @@ jobs:
           if ($env:ACCEPTED -ne 'true' -or $env:RUN_ID -notmatch '^\d+$') { throw 'MANUAL_ACCEPTANCE_AND_RUN_ID_REQUIRED' }
           $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or $run.event -ne 'workflow_dispatch' -or $run.path -ne '.github/workflows/native.yml' -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY -or $run.head_branch -ne $env:DEFAULT_BRANCH) { throw 'UNTRUSTED_TEST_RUN' }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: native-validated
           run-id: ${{ inputs.test_run_id }}

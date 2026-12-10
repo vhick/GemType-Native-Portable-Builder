@@ -3,12 +3,18 @@ import hashlib, json, os, re, shutil, struct, subprocess, sys, time, zipfile
 from pathlib import Path
 from urllib.request import urlopen
 from adapt import adapt
+from runtime_policy import supported_patches, choose_runtime, choose_builder, check_source, adapt_clipboard
 ROOT=Path(__file__).resolve().parents[1]; WORK=ROOT/'work'; SRC=WORK/'source'; DIST=ROOT/'dist'; EVID=ROOT/'evidence'
 CFG=json.loads((ROOT/'config.json').read_text(encoding='utf-8')); NAME=CFG['product']; PUB=CFG['publisher_commit']
 
 def run(args,cwd=ROOT,capture=False,timeout=180,env=None):
     args=[str(x) for x in args]
-    if os.name=='nt' and args[0]=='npm': args[0]='npm.cmd'
+    if os.name=='nt' and args[0]=='npm':
+        npm=shutil.which('npm.cmd'); node=shutil.which('node.exe')
+        if not npm or not node: raise ValueError('NPM_OR_NODE_NOT_FOUND')
+        cli=Path(npm).parent/'node_modules/npm/bin/npm-cli.js'
+        if not cli.is_file(): raise ValueError('NPM_CLI_LAYOUT_REVIEW_REQUIRED')
+        args=[node,str(cli),*args[1:]]
     print('>', ' '.join(args),flush=True)
     return subprocess.run(args,cwd=cwd,check=True,text=True,encoding='utf-8',errors='replace',stdout=subprocess.PIPE if capture else None,timeout=timeout,env=env).stdout.strip() if capture else subprocess.run(args,cwd=cwd,check=True,timeout=timeout,env=env)
 def retry(fn):
@@ -115,9 +121,34 @@ def smoke(stage):
 def latest_electron():
     def get():
         with urlopen('https://releases.electronjs.org/releases.json',timeout=30) as f:return json.load(f)
-    rows=retry(get); vals=[version(r.get('version','')) for r in rows]; vals=[v for v in vals if v]
-    majors=sorted(set(v[0] for v in vals),reverse=True)[:3]
-    return {str(m):'.'.join(map(str,max(v for v in vals if v[0]==m))) for m in majors}
+    return supported_patches(retry(get))
+def align_runtime(d, rec, env):
+    supported=latest_electron()
+    manifest=read(d/'package.json'); deps=manifest['devDependencies']
+    for name in ('electron','electron-builder'):
+        if not re.fullmatch(r'[0-9v.xX*<>=~^ |.-]+',deps[name]): raise ValueError('DEPENDENCY_RANGE_REVIEW_REQUIRED: '+name)
+    def npm_view(spec, field):
+        raw=retry(lambda:run(['npm','view',spec,field,'--json'],d,True,timeout=120,env=env))
+        return json.loads(raw) if raw else ({} if field=='engines' else [])
+    # npm itself interprets upstream semver. Only registry packages and exact stable pins are accepted.
+    declared=npm_view('electron@'+deps['electron'],'version')
+    published=npm_view('electron','versions')
+    target,reason=choose_runtime(supported,declared,published,CFG['reviewed_electron_max'])
+    builder=choose_builder(npm_view('electron-builder','versions'),CFG['minimum_electron_builder'])
+    check_source(*( (d/name).read_text(encoding='utf-8') for name in ('main.js','popup.html','settings.html')))
+    main=d/'main.js'; main.write_text(adapt_clipboard(main.read_text(encoding='utf-8')),encoding='utf-8')
+    original={k:deps[k] for k in ('electron','electron-builder')}
+    deps.update({'electron':target,'electron-builder':builder})
+    write(d/'package.json',manifest)
+    lock=d/'package-lock.json'
+    if lock.exists():
+        rec['upstream_lock_sha256']=sha(lock)
+        # Preserve existing unrelated lock entries, let npm reconcile only necessary dependencies.
+    rec['runtime_policy']={'supported_at_resolution':supported,'reason':reason,'original':original,'selected':dict(electron=target,electron_builder=builder),'builder_engines':npm_view('electron-builder@'+builder,'engines'),'electron_engines':npm_view('electron@'+target,'engines')}
+    write(EVID/'runtime-policy.json',rec['runtime_policy'])
+    retry(lambda:run(['npm','install','--package-lock-only','--ignore-scripts','--no-audit','--no-fund'],d,timeout=480,env=env))
+    return target,builder
+
 def build():
     if os.name!='nt': raise ValueError('Windows runner required')
     rec=read(WORK/'source.json'); d=SRC/'desktop'; original=read(d/'package.json');
@@ -129,8 +160,8 @@ def build():
     # Do not expose the workflow token to dependency/build scripts.
     for k in ['GH_TOKEN','GITHUB_TOKEN','NODE_AUTH_TOKEN','NPM_TOKEN']: env.pop(k,None)
     run(['npm','test'],d,timeout=120,env=env)
-    lock=d/'package-lock.json'; rec['lock_origin']='upstream' if lock.exists() else 'generated'
-    if not lock.exists(): retry(lambda:run(['npm','install','--package-lock-only','--ignore-scripts','--no-audit','--no-fund'],d,timeout=360,env=env))
+    lock=d/'package-lock.json'; rec['lock_origin']='upstream-reconciled' if lock.exists() else 'generated'
+    target,builder=align_runtime(d,rec,env)
     lk=read(lock)
     for k,p in lk.get('packages',{}).items():
         if k and (not p.get('resolved','').startswith('https://registry.npmjs.org/') or not p.get('integrity')): raise ValueError('UNVERIFIED_NPM_SOURCE: '+k)
@@ -139,11 +170,15 @@ def build():
     if rec['package_manager'] and rec['package_manager'].split('@',1)[1]!=rec['npm']: raise ValueError('NPM_VERSION_REVIEW_REQUIRED: '+rec['package_manager'])
     rec['runner_image']=os.getenv('ImageVersion','unknown')
     rec['electron']=lk['packages']['node_modules/electron']['version']; rec['electron_builder']=lk['packages']['node_modules/electron-builder']['version'];
-    if not version(rec['electron']) or not version(rec['electron_builder']): raise ValueError('PRERELEASE_TOOLCHAIN')
+    if rec['electron']!=target or rec['electron_builder']!=builder: raise ValueError('RESOLVED_RUNTIME_MISMATCH')
     rec['builder_files']={p.relative_to(ROOT).as_posix():sha(p) for folder in ['scripts','assets','.github/workflows'] for p in sorted((ROOT/folder).rglob('*')) if p.is_file() and '__pycache__' not in p.parts}; rec['builder_files']['config.json']=sha(ROOT/'config.json')
     rec['input_id']=hashlib.sha256(json.dumps(rec,sort_keys=True).encode()).hexdigest()[:16]
     retry(lambda:run(['npm','ci','--no-audit','--no-fund'],d,timeout=720,env=env))
     if sha(lock)!=rec['lock_sha256']: raise ValueError('LOCK_CHANGED_DURING_INSTALL')
+    # Electron >=42 downloads on demand; electron-builder can acquire the distribution itself.
+    # Pin actual version from the reconciled lock so no transitive selection can replace it.
+    for pkg,expected in [('electron',target),('electron-builder',builder)]:
+        if read(d/'node_modules'/pkg/'package.json')['version']!=expected: raise ValueError('INSTALLED_VERSION_MISMATCH: '+pkg)
     for f in ['main.js','portable-init.js','self-test.js']: run(['node','--check',f],d)
     run(['npm','run','pack','--','--win','--x64','--publish','never'],d,timeout=900,env=env)
     candidates=[p for p in (d/'native-output').rglob(NAME+'.exe') if (p.parent/'resources'/'app.asar').is_file()]
@@ -152,11 +187,12 @@ def build():
     for f in ['resources/app.asar','icudtl.dat','resources.pak','LICENSE.electron.txt','LICENSES.chromium.html']:
         if not (stage/f).is_file(): raise ValueError('MISSING_RUNTIME_FILE: '+f)
     if (stage/'Data').exists(): raise ValueError('Unexpected profile in pristine output')
-    smoke(stage)
-    try: rec['supported_electron_latest']=latest_electron()
-    except Exception as e: rec['supported_electron_latest']={}; print('Electron support check unavailable:',type(e).__name__)
+    results=smoke(stage)
+    if any(r.get('electron')!=target or not r.get('clipboard_roundtrip') or not r.get('renderer_ipc') for r in results): raise ValueError('RUNTIME_FUNCTIONALITY_MISMATCH')
+    rec['supported_electron_latest']=latest_electron()
     ev=version(rec['electron']); rec['runtime_supported']=rec['supported_electron_latest'].get(str(ev[0]))==rec['electron']
-    rec['validation']={'upstream_unit_tests':True,'windows_smoke':True,'path_relocation':True,'host_named_path_snapshot':True,'manual_full_runtime':'required','signing':'unsigned'}
+    if not rec['runtime_supported']: raise ValueError('ELECTRON_PATCH_CHANGED_DURING_BUILD: start a fresh run')
+    rec['validation']={'upstream_unit_tests':True,'windows_smoke':True,'path_relocation':True,'host_named_path_snapshot':True,'clipboard_roundtrip':True,'renderer_ipc':True,'manual_full_runtime':'required','signing':'unsigned'}
     rec['tag']=f'portable-v{rec["desktop_version"]}-{CFG["revision"]}-native-{rec["input_id"]}'
     # Complete corresponding source: pristine tracked upstream, changed files, lock, builder scripts.
     sourcepack=WORK/'corresponding'; sourcepack.mkdir(); shutil.copy2(WORK/'upstream-source.zip',sourcepack/'upstream-source.zip')
