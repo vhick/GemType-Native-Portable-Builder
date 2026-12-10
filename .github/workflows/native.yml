@@ -3,23 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish an already accepted test artifact (no rebuild)
+        description: Publish validated release (requires approved review ID)
         type: boolean
         default: false
-      test_run_id:
-        description: Successful test workflow run ID (publishing only)
-        type: string
-        required: false
-      approved_sha256:
-        description: Exact tested Native ZIP SHA256 (publishing only)
-        type: string
-        required: false
-      acceptance_complete:
-        description: Manual portability, upgrade, license and security checks completed
+      force_rebuild:
+        description: Force compilation (never overwrite existing release)
         type: boolean
         default: false
 env:
-  PYTHONUTF8: "1"
+  PYTHONUTF8: '1'
 permissions:
   contents: read
 concurrency:
@@ -27,9 +19,17 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: ${{ !inputs.publish }}
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      publish_allowed: ${{ steps.reuse.outputs.publish_allowed }}
+      input_sha256: ${{ steps.plan.outputs.input_sha256 }}
+      tag: ${{ steps.plan.outputs.tag }}
+      sha256: ${{ steps.verify.outputs.sha256 }}
+      transfer_name: ${{ steps.verify.outputs.transfer_name }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -47,24 +47,56 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ steps.source.outputs.node }}
+      - name: Resolve exact lock and build identity
+        id: plan
+        run: python scripts/build.py prepare
+      - name: Check existing releases and reusable validated tests
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT_PUBLISH: ${{ inputs.publish }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          APPROVED_REVIEW: ${{ vars.NATIVE_APPROVED_REVIEW }}
+        run: python scripts/release_state.py
       - name: Build and run native portability checks
+        if: steps.reuse.outputs.mode == 'build'
         run: python scripts/build.py build
+      - name: Verify final ZIP and transfer identity
+        id: verify
+        if: steps.reuse.outputs.mode != 'skip'
+        env:
+          EXPECTED_INPUT: ${{ steps.plan.outputs.input_sha256 }}
+        run: python scripts/verify_output.py
       - uses: actions/upload-artifact@v6
+        if: steps.reuse.outputs.mode != 'skip' && steps.reuse.outputs.publish_allowed != 'true'
         with:
-          name: native-validated
+          name: native-validated-${{ steps.plan.outputs.input_id }}
           path: dist/*
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+          overwrite: true
+      # Temporary handoff only: isolate publisher write token from upstream build code.
       - uses: actions/upload-artifact@v6
-        if: ${{ always() }}
+        if: steps.reuse.outputs.publish_allowed == 'true'
+        with:
+          name: ${{ steps.verify.outputs.transfer_name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - uses: actions/upload-artifact@v6
+        if: ${{ always() && steps.reuse.outputs.mode != 'skip' && (failure() || steps.reuse.outputs.publish_allowed != 'true') }}
         with:
           name: native-evidence
           path: evidence/
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: true
   publish:
-    if: ${{ inputs.publish && github.ref_name == github.event.repository.default_branch }}
+    needs: build
+    if: ${{ inputs.publish && needs.build.outputs.publish_allowed == 'true' && github.ref_name == github.event.repository.default_branch }}
     runs-on: windows-2025
     timeout-minutes: 15
     permissions:
@@ -77,33 +109,23 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Verify accepted run belongs to this workflow
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.test_run_id }}
-          ACCEPTED: ${{ inputs.acceptance_complete }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          if ($env:ACCEPTED -ne 'true' -or $env:RUN_ID -notmatch '^\d+$') { throw 'MANUAL_ACCEPTANCE_AND_RUN_ID_REQUIRED' }
-          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or $run.event -ne 'workflow_dispatch' -or $run.path -ne '.github/workflows/native.yml' -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY -or $run.head_branch -ne $env:DEFAULT_BRANCH) { throw 'UNTRUSTED_TEST_RUN' }
       - uses: actions/download-artifact@v7
         with:
-          name: native-validated
-          run-id: ${{ inputs.test_run_id }}
-          github-token: ${{ github.token }}
+          name: ${{ needs.build.outputs.transfer_name }}
           path: incoming
-      - name: Verify exact accepted package and supported runtime
+      - name: Revalidate exact transferred package and review boundary
         id: approved
         env:
-          APPROVED_SHA: ${{ inputs.approved_sha256 }}
+          EXPECTED_INPUT: ${{ needs.build.outputs.input_sha256 }}
+          EXPECTED_TAG: ${{ needs.build.outputs.tag }}
+          EXPECTED_SHA: ${{ needs.build.outputs.sha256 }}
+          APPROVED_REVIEW: ${{ vars.NATIVE_APPROVED_REVIEW }}
         run: python scripts/publish_check.py
       # v1.1.1, verified full commit. No tag updates without review.
       - name: Publisher dry run
         uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb
         with:
-          files: dist/*.zip
+          files: incoming/*.zip
           tag: ${{ steps.approved.outputs.tag }}
           release-title: ${{ steps.approved.outputs.title }}
           tag-prefix: portable-
@@ -113,7 +135,7 @@ jobs:
       - name: Publish validated native ZIP
         uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb
         with:
-          files: dist/*.zip
+          files: incoming/*.zip
           tag: ${{ steps.approved.outputs.tag }}
           release-title: ${{ steps.approved.outputs.title }}
           tag-prefix: portable-

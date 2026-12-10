@@ -22,3 +22,6 @@ Lockfile fetch via web did not succeed; the builder discovers actual presence at
 
 ## b1r3 addendum
 The original upstream manifest remains the audited starting point. See RUNTIME-MIGRATION.md for the new dependency and clipboard compatibility policy; the original audit describes b1r2 upstream and should not be interpreted as the resolved b1r3 dependency version.
+
+## b1r5 publishing addendum
+The previously audited publisher action and its script were rechecked at the same immutable commit. The publisher remains responsible for actual release creation and checksums. b1r5 uses automatic prior artifact reuse and a separate review-boundary approval variable; see PRODUCTION.md. The source and portability adapters remain byte-identical to b1r4.

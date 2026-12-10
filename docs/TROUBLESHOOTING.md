@@ -5,7 +5,7 @@
 - `UNVERIFIED_NPM_SOURCE`, `LOCK_FORMAT_UNSUPPORTED`, `NPM_VERSION_REVIEW_REQUIRED`: review dependency source/integrity and toolchain declarations; do not bypass. npm lock may be newly generated if upstream does not provide one. If Node engines change, resolver uses declaration; unsupported versions fail for manual review.
 - `WINDOWS_SMOKE_NO_RESULT`, `HOST_PATH_CHANGE_REQUIRES_REVIEW`: examine evidence and run log. Check hotkey conflicts or GUI availability. Use disposable Windows test environment and Process Monitor. Do not remove host files or weaken runtime checks.
 - `ELECTRON_EOL_OR_OUTDATED_PATCH`: upstream Electron dependency is unsupported or behind the latest patch. Wait for a compatible source update or develop and separately validate an explicit dependency migration. The original Electron 33 build is test-only.
-- `BUILDER_CHANGED_SINCE_TEST`: rerun test on default branch and approve its digest. If artifact expired, run test again. If publisher rejects an existing tag, do not overwrite; retain existing release. A different actual dependency/runner input yields a new fingerprint; for a deliberately changed build increment builder revision.
+- `BUILDER_CHANGED_SINCE_TEST`: rerun test on default branch and review the new compatibility ID. If artifact expired, run test again. If publisher rejects an existing tag, do not overwrite; retain existing release. A different actual dependency/runner input yields a new fingerprint; for a deliberately changed build increment builder revision.
 - If Windows flags unsigned software, do not disable Defender/SmartScreen or other safeguards; inspect source and signing status and consult local policy. Use a test VM.
 
 ## b1r3 runtime migration
@@ -19,3 +19,10 @@
 ## b1r4 — Native storage integrity test fails on Windows
 
 If `test_native_storage_unchanged` reports `7dec1cb7...` instead of `5f8c3c18...`, the original source was converted to CRLF. b1r4 normalizes CRLF only for the source-baseline test and includes `.gitattributes` to enforce LF. Commit all updated files, including the new dotfile, then start a new workflow. Do not change global Git settings or disable the integrity test. Package SHA-256 verification remains byte-exact.
+
+## b1r5 production diagnostics
+- `MANUAL_REVIEW_REQUIRED` / review ID mismatch: complete the acceptance checklist on the new test ZIP; set repository variable NATIVE_APPROVED_REVIEW to the Review ID, not checksum. When approval is missing, the build is test-only.
+- `RELEASE_TAG_COLLISION_OR_INCOMPLETE`, `EXISTING_TAG_WITHOUT_RELEASE`, `RELEASE_ASSET_DIGEST_MISMATCH_OR_UNAVAILABLE`: stop and inspect the existing release/tag or API response. Do not delete unrelated releases or overwrite assets.
+- `PREPARED_INPUT_CHANGED`, `BUILD_IDENTITY_MISMATCH`, `TRANSFER_SHA256_MISMATCH`: do not publish; investigate provenance and artifact integrity.
+- Prior artifact missing/expired: new run may compile instead. Force rebuild bypasses test reuse, but never overwrites an existing verified release.
+- Publication skipped: read the run summary. An identical existing release or a missing approval is an expected skip, not a compilation error.

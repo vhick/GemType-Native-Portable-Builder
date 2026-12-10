@@ -149,16 +149,44 @@ def align_runtime(d, rec, env):
     retry(lambda:run(['npm','install','--package-lock-only','--ignore-scripts','--no-audit','--no-fund'],d,timeout=480,env=env))
     return target,builder
 
-def build():
+def clean_env():
+    env=os.environ.copy(); env.update({'npm_config_registry':'https://registry.npmjs.org/','npm_config_engine_strict':'true','CSC_IDENTITY_AUTO_DISCOVERY':'false','npm_config_audit':'false','npm_config_fund':'false'})
+    for k in ['GH_TOKEN','GITHUB_TOKEN','NODE_AUTH_TOKEN','NPM_TOKEN']: env.pop(k,None)
+    return env
+
+def builder_files():
+    files={p.relative_to(ROOT).as_posix():sha(p) for folder in ['scripts','assets','.github/workflows','tests','docs'] for p in sorted((ROOT/folder).rglob('*')) if p.is_file() and '__pycache__' not in p.parts}
+    for name in ['config.json','.gitattributes','.gitignore','README.md']: files[name]=sha(ROOT/name)
+    return files
+
+def fingerprint(obj):
+    return hashlib.sha256(json.dumps(obj,sort_keys=True,separators=(',',':')).encode('utf-8')).hexdigest()
+
+def dependency_review(lock):
+    # New/removed packages or major changes (minor for 0.x) require review.
+    result={}
+    for name,p in lock['packages'].items():
+        if not name: continue
+        v=version(p.get('version',''))
+        if not v:
+            raw=p.get('version','')
+            if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?',raw): raise ValueError('DEPENDENCY_VERSION_REVIEW_REQUIRED: '+name)
+            result[name]=raw  # Nonstandard semver: review any change, even a patch.
+        else: result[name]=f'{v[0]}.{v[1]}' if v[0]==0 else str(v[0])
+    return result
+
+def review_identity(rec):
+    # Conservative boundary: any upstream source or builder change, runtime/tool major, or Node major requires review.
+    return fingerprint({'commit':rec['commit'],'builder_files':rec['builder_files'],'repository':rec['builder_repository'],'electron_major':version(rec['electron'])[0],'packager_major':version(rec['electron_builder'])[0],'node_major':version(rec['node'])[0],'npm_major':version(rec['npm'])[0],'dependency_review':rec['dependency_review']})
+
+def prepare():
     if os.name!='nt': raise ValueError('Windows runner required')
     rec=read(WORK/'source.json'); d=SRC/'desktop'; original=read(d/'package.json');
     # Preserve upstream tracked source before modifications.
     run(['git','archive','--format=zip','-o',WORK/'upstream-source.zip',rec['commit']],SRC)
     for f in ['LICENSE','NOTICE','TRADEMARK.md']: shutil.copy2(SRC/f,d/f)
     adapt(d,rec['builder_repository'])
-    env=os.environ.copy(); env.update({'npm_config_registry':'https://registry.npmjs.org/','npm_config_engine_strict':'true','CSC_IDENTITY_AUTO_DISCOVERY':'false','npm_config_audit':'false','npm_config_fund':'false'})
-    # Do not expose the workflow token to dependency/build scripts.
-    for k in ['GH_TOKEN','GITHUB_TOKEN','NODE_AUTH_TOKEN','NPM_TOKEN']: env.pop(k,None)
+    env=clean_env()
     run(['npm','test'],d,timeout=120,env=env)
     lock=d/'package-lock.json'; rec['lock_origin']='upstream-reconciled' if lock.exists() else 'generated'
     target,builder=align_runtime(d,rec,env)
@@ -168,11 +196,26 @@ def build():
     if not lk.get('packages'): raise ValueError('LOCK_FORMAT_UNSUPPORTED')
     rec['lock_sha256']=sha(lock); rec['node']=run(['node','--version'],capture=True); rec['npm']=run(['npm','--version'],capture=True);
     if rec['package_manager'] and rec['package_manager'].split('@',1)[1]!=rec['npm']: raise ValueError('NPM_VERSION_REVIEW_REQUIRED: '+rec['package_manager'])
-    rec['runner_image']=os.getenv('ImageVersion','unknown')
+    rec['runner_image']=os.getenv('ImageVersion','unknown'); rec['python']=sys.version.split()[0]
     rec['electron']=lk['packages']['node_modules/electron']['version']; rec['electron_builder']=lk['packages']['node_modules/electron-builder']['version'];
     if rec['electron']!=target or rec['electron_builder']!=builder: raise ValueError('RESOLVED_RUNTIME_MISMATCH')
-    rec['builder_files']={p.relative_to(ROOT).as_posix():sha(p) for folder in ['scripts','assets','.github/workflows'] for p in sorted((ROOT/folder).rglob('*')) if p.is_file() and '__pycache__' not in p.parts}; rec['builder_files']['config.json']=sha(ROOT/'config.json'); rec['builder_files']['.gitattributes']=sha(ROOT/'.gitattributes')
-    rec['input_id']=hashlib.sha256(json.dumps(rec,sort_keys=True).encode()).hexdigest()[:16]
+    rec['dependency_review']=dependency_review(lk)
+    rec['builder_files']=builder_files()
+    # Only actual selected inputs determine duplicate identity, not changing support metadata.
+    identity={k:v for k,v in rec.items() if k!='runtime_policy'}
+    rec['input_sha256']=fingerprint(identity); rec['input_id']=rec['input_sha256'][:16]
+    rec['review_id']=review_identity(rec)
+    rec['tag']=f'portable-v{rec["desktop_version"]}-{CFG["revision"]}-native-{rec["input_sha256"]}'
+    rec['filename']=f'{NAME}-{rec["desktop_version"]}-{CFG["revision"]}-native-x64-{rec["input_id"]}.zip'
+    write(WORK/'plan.json',rec); write(EVID/'plan.json',rec)
+    for k in ('tag','input_id','input_sha256','review_id','filename'): output(k,rec[k])
+
+
+def build():
+    if os.name!='nt': raise ValueError('Windows runner required')
+    rec=read(WORK/'plan.json'); d=SRC/'desktop'; lock=d/'package-lock.json'; env=clean_env()
+    target,builder=rec['electron'],rec['electron_builder']
+    if sha(lock)!=rec['lock_sha256'] or builder_files()!=rec['builder_files']: raise ValueError('PREPARED_INPUT_CHANGED')
     retry(lambda:run(['npm','ci','--no-audit','--no-fund'],d,timeout=720,env=env))
     if sha(lock)!=rec['lock_sha256']: raise ValueError('LOCK_CHANGED_DURING_INSTALL')
     # Electron >=42 downloads on demand; electron-builder can acquire the distribution itself.
@@ -193,7 +236,7 @@ def build():
     ev=version(rec['electron']); rec['runtime_supported']=rec['supported_electron_latest'].get(str(ev[0]))==rec['electron']
     if not rec['runtime_supported']: raise ValueError('ELECTRON_PATCH_CHANGED_DURING_BUILD: start a fresh run')
     rec['validation']={'upstream_unit_tests':True,'windows_smoke':True,'path_relocation':True,'host_named_path_snapshot':True,'clipboard_roundtrip':True,'renderer_ipc':True,'manual_full_runtime':'required','signing':'unsigned'}
-    rec['tag']=f'portable-v{rec["desktop_version"]}-{CFG["revision"]}-native-{rec["input_id"]}'
+    rec['tag']=f'portable-v{rec["desktop_version"]}-{CFG["revision"]}-native-{rec["input_sha256"]}'
     # Complete corresponding source: pristine tracked upstream, changed files, lock, builder scripts.
     sourcepack=WORK/'corresponding'; sourcepack.mkdir(); shutil.copy2(WORK/'upstream-source.zip',sourcepack/'upstream-source.zip')
     overlay=sourcepack/'modified-desktop'; overlay.mkdir()
@@ -206,9 +249,9 @@ def build():
     for f in ['LICENSE','NOTICE','TRADEMARK.md']: shutil.copy2(SRC/f,stage/f)
     shutil.copy2(ROOT/'docs'/'USER-GUIDE.md',stage/'READ-ME.md'); write(stage/'BUILD-INFO.json',rec)
     shutil.copy2(EVID/'runtime.json',stage/'WINDOWS-SMOKE.json'); DIST.mkdir(exist_ok=True)
-    dest=DIST/f'{NAME}-{rec["desktop_version"]}-{CFG["revision"]}-native-x64-{rec["input_id"]}.zip'; zip_tree(dest,stage,[p for p in stage.rglob('*') if p.is_file()])
+    dest=DIST/rec['filename']; zip_tree(dest,stage,[p for p in stage.rglob('*') if p.is_file()])
     write(EVID/'build-info.json',rec); shutil.copy2(lock,EVID/'package-lock.json'); (DIST/'SHA256SUMS.txt').write_bytes(f'{sha(dest)}  {dest.name}\n'.encode()); print('APPROVAL SHA256:',sha(dest)); output('sha256',sha(dest))
     if os.getenv('GITHUB_STEP_SUMMARY'):
-        with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as f:f.write(f'### Native test package\nDesktop {rec["desktop_version"]}; upstream {rec["release_tag"]}; Electron {rec["electron"]}; supported latest patch: {rec["runtime_supported"]}\n\nSHA256: `{sha(dest)}`\n\nManual acceptance required before publishing.\n')
+        with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as f:f.write(f'### Native test package\nDesktop {rec["desktop_version"]}; upstream {rec["release_tag"]}; Electron {rec["electron"]}; supported latest patch: {rec["runtime_supported"]}\n\nSHA256: `{sha(dest)}`\n\nReview ID: `{rec["review_id"]}`. See docs/PRODUCTION.md before approving.\n')
 
-if __name__=='__main__': {'resolve':resolve,'build':build}[sys.argv[1]]()
+if __name__=='__main__': {'resolve':resolve,'prepare':prepare,'build':build}[sys.argv[1]]()

@@ -9,11 +9,18 @@ Manual checks before production (on disposable Windows VM or test account, not y
 - [ ] Quit, move the entire directory onto another drive or USB; test relaunch and saved settings. Make sure the prior directory does not reappear.
 - [ ] Check single-instance handling, tray quit, read-only location failure (no host fallback), and crash/settings recovery. On a test copy only, simulate corrupt settings and confirm it is not silently reset.
 - [ ] Backup previous accepted Data; extract new build to a clean directory and copy Data as documented. Verify existing settings, then rollback using the previous backup. First release: test reinstall/re-extraction and relocation; record that actual cross-version migration has no prior baseline.
-- [ ] Preserve evidence privately (screenshots with API keys masked, trace, versions, date, exact ZIP digest). Only then check acceptance_complete and publish the exact ZIP, provided security gate passes. No production claim from static checks alone.
+- [ ] Preserve evidence privately (screenshots with API keys masked, trace, versions, date, exact ZIP digest). Only then set NATIVE_APPROVED_REVIEW to the accepted Review ID and enable publish as described in PRODUCTION.md. The builder reuses the exact validated ZIP when possible; compatible new inputs under the same review boundary are automatically tested before publication. No production claim from static checks alone.
 
-## b1r3 upgrade-specific acceptance
+## Supported-runtime upgrade-specific acceptance
 - [ ] Verify the resolved Electron runtime in BUILD-INFO.json and runtime-policy.json. Confirm the actual runtime matches the Windows smoke evidence.
-- [ ] Test b1r3 with a clean profile before copying b1r2 Data. Quit both copies; keep an untouched b1r2 backup. Copy Data, launch b1r3, verify settings, hotkey and real copy/replace flow. Do not use a migrated profile with b1r2.
+- [ ] Test the new supported-runtime build with a clean profile before copying b1r2 Data. Quit both copies; keep an untouched b1r2 backup. Copy Data, launch the new build, verify settings, hotkey and real copy/replace flow. Do not use a migrated profile with b1r2.
 - [ ] Check clipboard restoration with ordinary text; upstream only preserves text, not every format. Test every writing action using a disposable key and non-sensitive sample text.
 - [ ] Repeat host filesystem inspection because Electron/Chromium has changed. Record new traces, including WER/Crashpad, if present.
 - [ ] Confirm upstream renderer risks are acceptable; a supported Electron version is not proof of complete application security.
+
+## b1r5 production acceptance
+- [ ] Confirm the first run without publish creates the native test artifact and displays a review ID.
+- [ ] After completing the manual checks, set the repository variable as described in PRODUCTION.md.
+- [ ] Run with publish on. Confirm both publisher steps and the release assets/checksums.
+- [ ] Run again without force; identical inputs should skip an already validated release.
+- [ ] Keep the original b1r4 build and its Data backup.
