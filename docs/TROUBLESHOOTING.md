@@ -1,0 +1,8 @@
+# Troubleshooting
+- `NO_STABLE_RELEASE` / API failures: retry later; check repository and GitHub API status. No fallback to moving main.
+- `ADAPTER_DRIFT`, `MANIFEST_DRIFT`, `NEW_STORAGE_OR_INTEGRATION_REVIEW_REQUIRED`: inspect the newly tagged main.js, UI and manifest; adapt exact anchors only after reviewing startup storage and new child processes. Keep earlier releases.
+- `UNVERIFIED_NPM_SOURCE`, `LOCK_FORMAT_UNSUPPORTED`, `NPM_VERSION_REVIEW_REQUIRED`: review dependency source/integrity and toolchain declarations; do not bypass. npm lock may be newly generated if upstream does not provide one. If Node engines change, resolver uses declaration; unsupported versions fail for manual review.
+- `WINDOWS_SMOKE_NO_RESULT`, `HOST_PATH_CHANGE_REQUIRES_REVIEW`: examine evidence and run log. Check hotkey conflicts or GUI availability. Use disposable Windows test environment and Process Monitor. Do not remove host files or weaken runtime checks.
+- `ELECTRON_EOL_OR_OUTDATED_PATCH`: upstream Electron dependency is unsupported or behind the latest patch. Wait for a compatible source update or develop and separately validate an explicit dependency migration. The original Electron 33 build is test-only.
+- `BUILDER_CHANGED_SINCE_TEST`: rerun test on default branch and approve its digest. If artifact expired, run test again. If publisher rejects an existing tag, do not overwrite; retain existing release. A different actual dependency/runner input yields a new fingerprint; for a deliberately changed build increment builder revision.
+- If Windows flags unsigned software, do not disable Defender/SmartScreen or other safeguards; inspect source and signing status and consult local policy. Use a test VM.

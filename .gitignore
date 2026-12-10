@@ -1,0 +1,6 @@
+/work/
+/dist/
+/evidence/
+/incoming/
+__pycache__/
+*.pyc

@@ -1,0 +1,120 @@
+name: Native Windows build and publish
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish an already accepted test artifact (no rebuild)
+        type: boolean
+        default: false
+      test_run_id:
+        description: Successful test workflow run ID (publishing only)
+        type: string
+        required: false
+      approved_sha256:
+        description: Exact tested Native ZIP SHA256 (publishing only)
+        type: string
+        required: false
+      acceptance_complete:
+        description: Manual portability, upgrade, license and security checks completed
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: ${{ !inputs.publish }}
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Builder regression checks
+        run: python -m unittest discover -s tests -v
+      - name: Resolve stable source and Node requirement
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/build.py resolve
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ steps.source.outputs.node }}
+      - name: Build and run native portability checks
+        run: python scripts/build.py build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-validated
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: native-evidence
+          path: evidence/
+          if-no-files-found: ignore
+          retention-days: 7
+  publish:
+    if: ${{ inputs.publish && github.ref_name == github.event.repository.default_branch }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify accepted run belongs to this workflow
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.test_run_id }}
+          ACCEPTED: ${{ inputs.acceptance_complete }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if ($env:ACCEPTED -ne 'true' -or $env:RUN_ID -notmatch '^\d+$') { throw 'MANUAL_ACCEPTANCE_AND_RUN_ID_REQUIRED' }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or $run.event -ne 'workflow_dispatch' -or $run.path -ne '.github/workflows/native.yml' -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY -or $run.head_branch -ne $env:DEFAULT_BRANCH) { throw 'UNTRUSTED_TEST_RUN' }
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-validated
+          run-id: ${{ inputs.test_run_id }}
+          github-token: ${{ github.token }}
+          path: incoming
+      - name: Verify exact accepted package and supported runtime
+        id: approved
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha256 }}
+        run: python scripts/publish_check.py
+      # v1.1.1, verified full commit. No tag updates without review.
+      - name: Publisher dry run
+        uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb
+        with:
+          files: dist/*.zip
+          tag: ${{ steps.approved.outputs.tag }}
+          release-title: ${{ steps.approved.outputs.title }}
+          tag-prefix: portable-
+          keep-releases: '3'
+          prune: 'false'
+          dry-run: 'true'
+      - name: Publish validated native ZIP
+        uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb
+        with:
+          files: dist/*.zip
+          tag: ${{ steps.approved.outputs.tag }}
+          release-title: ${{ steps.approved.outputs.title }}
+          tag-prefix: portable-
+          keep-releases: '3'
+          prune: 'false'
+          dry-run: 'false'

@@ -1,0 +1,9 @@
+{
+  "upstream": "riponcm/GemType",
+  "revision": "b1r1",
+  "publisher_tag": "v1.1.1",
+  "publisher_commit": "cb64f86ac2d8c67506db5832de07f9ff58cbeaeb",
+  "default_node": "22",
+  "known_eol_electron_max": 33,
+  "product": "QuillRelay"
+}
