@@ -15,3 +15,7 @@
 - `ELECTRON_PATCH_CHANGED_DURING_BUILD`: a newer patch appeared during build. Run again; the older package is not published.
 - `EBADENGINE`: inspect actual Node requirement in npm error and runtime-policy evidence; never disable engine strict.
 - Clipboard or renderer smoke failure: upload native-evidence and full logs. Do not disable smoke checks.
+
+## b1r4 — Native storage integrity test fails on Windows
+
+If `test_native_storage_unchanged` reports `7dec1cb7...` instead of `5f8c3c18...`, the original source was converted to CRLF. b1r4 normalizes CRLF only for the source-baseline test and includes `.gitattributes` to enforce LF. Commit all updated files, including the new dotfile, then start a new workflow. Do not change global Git settings or disable the integrity test. Package SHA-256 verification remains byte-exact.

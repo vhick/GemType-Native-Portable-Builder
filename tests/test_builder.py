@@ -80,7 +80,23 @@ if (currentJob && currentJob.result) clipboard.writeText(currentJob.result);
         check_source("const {clipboard}=require('electron');",'<script>let x=1;</script>','')
         with self.assertRaisesRegex(ValueError,'API_REVIEW'): check_source('win.loadURL(url);','','')
         with self.assertRaisesRegex(ValueError,'RENDERER_DEPENDENCY'): check_source('','<script src="remote.js"></script>','')
-    def test_native_storage_unchanged(self):
+    @staticmethod
+    def native_source_digest(data):
+        # Normalize only Git's CRLF conversion; all other bytes remain significant.
         import hashlib
-        self.assertEqual(hashlib.sha256((ROOT/'scripts/portable-init.js').read_bytes()).hexdigest(), '5f8c3c18ed50373afc97435d929f4f411291cb9be02a248c61189361a784a8cd')
+        return hashlib.sha256(data.replace(b'\r\n', b'\n')).hexdigest()
+    def test_native_storage_unchanged(self):
+        self.assertEqual(self.native_source_digest((ROOT/'scripts/portable-init.js').read_bytes()), '5f8c3c18ed50373afc97435d929f4f411291cb9be02a248c61189361a784a8cd')
+    def test_native_storage_line_endings(self):
+        import hashlib
+        data=(ROOT/'scripts/portable-init.js').read_bytes().replace(b'\r\n', b'\n')
+        windows=data.replace(b'\n', b'\r\n')
+        self.assertEqual(hashlib.sha256(windows).hexdigest(), '7dec1cb7ad43b42d21100d5c7fda2c15ef2d41a8c2507893fae840bcf275982b')
+        self.assertEqual(self.native_source_digest(data), self.native_source_digest(windows))
+        self.assertNotEqual(self.native_source_digest(data), self.native_source_digest(data+b'// changed\n'))
+        self.assertNotEqual(self.native_source_digest(data), self.native_source_digest(data+b'\r'))
+    def test_repository_line_ending_policy(self):
+        attrs=(ROOT/'.gitattributes').read_text(encoding='utf-8').splitlines()
+        for rule in ('* text=auto', '*.js text eol=lf', '*.py text eol=lf', '*.yml text eol=lf', '*.json text eol=lf', '*.png binary', '*.ico binary'):
+            self.assertIn(rule,attrs)
 if __name__=='__main__':unittest.main()

@@ -1,2 +1,12 @@
-# Auto detect text files and perform LF normalization
+# Keep source checkouts consistent on Windows and Linux.
 * text=auto
+.gitattributes text eol=lf
+.gitignore text eol=lf
+*.js text eol=lf
+*.py text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.png binary
+*.ico binary

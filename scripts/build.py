@@ -171,7 +171,7 @@ def build():
     rec['runner_image']=os.getenv('ImageVersion','unknown')
     rec['electron']=lk['packages']['node_modules/electron']['version']; rec['electron_builder']=lk['packages']['node_modules/electron-builder']['version'];
     if rec['electron']!=target or rec['electron_builder']!=builder: raise ValueError('RESOLVED_RUNTIME_MISMATCH')
-    rec['builder_files']={p.relative_to(ROOT).as_posix():sha(p) for folder in ['scripts','assets','.github/workflows'] for p in sorted((ROOT/folder).rglob('*')) if p.is_file() and '__pycache__' not in p.parts}; rec['builder_files']['config.json']=sha(ROOT/'config.json')
+    rec['builder_files']={p.relative_to(ROOT).as_posix():sha(p) for folder in ['scripts','assets','.github/workflows'] for p in sorted((ROOT/folder).rglob('*')) if p.is_file() and '__pycache__' not in p.parts}; rec['builder_files']['config.json']=sha(ROOT/'config.json'); rec['builder_files']['.gitattributes']=sha(ROOT/'.gitattributes')
     rec['input_id']=hashlib.sha256(json.dumps(rec,sort_keys=True).encode()).hexdigest()[:16]
     retry(lambda:run(['npm','ci','--no-audit','--no-fund'],d,timeout=720,env=env))
     if sha(lock)!=rec['lock_sha256']: raise ValueError('LOCK_CHANGED_DURING_INSTALL')
@@ -201,7 +201,7 @@ def build():
     (overlay/'assets').mkdir()
     for f in ['icon.png','icon.ico','tray.png','tray@2x.png']: shutil.copy2(d/'assets'/f,overlay/'assets'/f)
     for folder in ['scripts','assets','docs','.github','tests']: shutil.copytree(ROOT/folder,sourcepack/'builder'/folder,ignore=shutil.ignore_patterns('__pycache__'))
-    for f in ['config.json','README.md']: shutil.copy2(ROOT/f,sourcepack/'builder'/f)
+    for f in ['config.json','README.md','.gitattributes','.gitignore']: shutil.copy2(ROOT/f,sourcepack/'builder'/f)
     zip_tree(stage/'Corresponding-Source.zip',sourcepack,[p for p in sourcepack.rglob('*') if p.is_file()])
     for f in ['LICENSE','NOTICE','TRADEMARK.md']: shutil.copy2(SRC/f,stage/f)
     shutil.copy2(ROOT/'docs'/'USER-GUIDE.md',stage/'READ-ME.md'); write(stage/'BUILD-INFO.json',rec)

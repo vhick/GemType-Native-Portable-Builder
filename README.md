@@ -1,6 +1,10 @@
-# QuillRelay — Native Windows builder (GemType-derived), b1r3
+# QuillRelay — Native Windows builder (GemType-derived), b1r4
 
 Independent modified build based on GemType by Ripon Chandra Malo (Matily), https://github.com/riponcm/GemType. Not official or endorsed. Windows x64 only; no installer or launcher. b1r2 passed Windows CI and user-reported host file/folder containment on December 10, 2026. b1r3 is a candidate runtime migration, not yet Windows-tested. Production publishing requires a supported, fully patched runtime and acceptance of the exact ZIP. Do not use EOL builds with real credentials or sensitive text.
+
+## b1r4 — Git line-ending fix
+
+The Windows b1r3 run passed 12/13 local regression checks but failed the native storage checksum test because Git converted LF to CRLF. The exact reported hash was reproduced. The b1r2 storage script remains byte-for-byte unchanged in this ZIP. The regression test hashes LF-normalized bytes and still rejects other modifications; repository `.gitattributes` keeps text checkouts consistent. Actual package checksums remain raw SHA-256. Commit the new `.gitattributes` with all updated files and start a fresh run. No runtime or publishing behavior is changed. Windows b1r4 build remains pending.
 
 ## b1r3 — Adaptive Electron and clipboard compatibility
 - The official Electron release feed determines the latest stable patch in each of the three supported major lines. npm interprets upstream semver; retain a supported upstream range if possible, otherwise select the newest reviewed supported major (review ceiling 45). A missing registry publication or no reviewed supported version stops the build; no silent fallback to EOL.
@@ -11,8 +15,8 @@ Independent modified build based on GemType by Ripon Chandra Malo (Matily), http
 
 ## Update an existing repository using GitHub Desktop
 1. Keep the b1r2 ZIP and compiled app as backup. Open your existing builder repository in GitHub Desktop.
-2. Press Ctrl+Shift+F to open the repo directory. Extract all b1r3 files directly into it; replace matching files. Keep `.git` intact. Confirm `.github/workflows/native.yml` is directly below the repo root.
-3. Return to GitHub Desktop. Select all changes; commit with summary `b1r3 - Adaptive Electron and Clipboard Compatibility`. Click Push origin.
+2. Press Ctrl+Shift+F to open the repo directory. Extract all b1r4 files directly into it; replace matching files. Keep `.git` intact. Confirm `.github/workflows/native.yml` is directly below the repo root.
+3. Return to GitHub Desktop. Select all changes; commit with summary `b1r4 - Git Line Ending Fix`. Click Push origin.
 4. Open Actions > Native Windows build and publish > Run workflow. Leave publish and acceptance off, run ID and checksum empty. Start a NEW run, not a rerun of b1r2.
 5. Download `native-validated` and `native-evidence`. Extract the new application to a separate folder, close b1r2, copy its backed-up Data to the new folder only after a clean-profile test. See docs/ACCEPTANCE.md.
 
