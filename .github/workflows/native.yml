@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish validated release (requires approved review ID)
+        description: Publish validated release
         type: boolean
         default: false
       force_rebuild:
@@ -62,7 +62,6 @@ jobs:
           WANT_PUBLISH: ${{ inputs.publish }}
           FORCE_REBUILD: ${{ inputs.force_rebuild }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          APPROVED_REVIEW: ${{ vars.NATIVE_APPROVED_REVIEW }}
         run: python scripts/release_state.py
       - name: Build and run native portability checks
         if: steps.reuse.outputs.mode == 'build'
@@ -126,33 +125,32 @@ jobs:
           github-token: ${{ github.token }}
           merge-multiple: true
           path: incoming
-      - name: Revalidate exact transferred package and review boundary
-        id: approved
+      - name: Revalidate exact transferred package
+        id: validated
         env:
           EXPECTED_INPUT: ${{ needs.build.outputs.input_sha256 }}
           EXPECTED_TAG: ${{ needs.build.outputs.tag }}
           EXPECTED_SHA: ${{ needs.build.outputs.sha256 }}
-          APPROVED_REVIEW: ${{ vars.NATIVE_APPROVED_REVIEW }}
         run: python scripts/publish_check.py
-      # v1.1.1, verified full commit. No tag updates without review.
+      # v1.1.1, verified full commit. Never overwrite conflicting tags.
       - name: Publisher dry run
-        if: steps.approved.outputs.already_published != 'true'
+        if: steps.validated.outputs.already_published != 'true'
         uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb
         with:
           files: incoming/*.zip
-          tag: ${{ steps.approved.outputs.tag }}
-          release-title: ${{ steps.approved.outputs.title }}
+          tag: ${{ steps.validated.outputs.tag }}
+          release-title: ${{ steps.validated.outputs.title }}
           tag-prefix: portable-
           keep-releases: '3'
           prune: 'false'
           dry-run: 'true'
       - name: Publish validated native ZIP
-        if: steps.approved.outputs.already_published != 'true'
+        if: steps.validated.outputs.already_published != 'true'
         uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb
         with:
           files: incoming/*.zip
-          tag: ${{ steps.approved.outputs.tag }}
-          release-title: ${{ steps.approved.outputs.title }}
+          tag: ${{ steps.validated.outputs.tag }}
+          release-title: ${{ steps.validated.outputs.title }}
           tag-prefix: portable-
           keep-releases: '3'
           prune: 'false'

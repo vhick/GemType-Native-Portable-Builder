@@ -25,3 +25,7 @@ The original upstream manifest remains the audited starting point. See RUNTIME-M
 
 ## b1r5 publishing addendum
 The previously audited publisher action and its script were rechecked at the same immutable commit. The publisher remains responsible for actual release creation and checksums. b1r5 uses automatic prior artifact reuse and a separate review-boundary approval variable; see PRODUCTION.md. The source and portability adapters remain byte-identical to b1r4.
+
+
+## b1r8 update
+The earlier review-boundary approval is historical and no longer used. Direct production publishing is available after mandatory automated checks; see PRODUCTION.md. Manual functionality/security testing remains recommended. The original application source adapter, portable-init.js, runtime policy and self-test.js remain unchanged. The new smoke-test wrapper waits for application executable processes and retries actual directory renaming; it does not relax runtime checks. Current local tests are not live Windows validation.

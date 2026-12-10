@@ -53,3 +53,28 @@ def tracked_contract(root: Path):
     if len({n.casefold() for n in entries}) != len(entries):
         raise ValueError('CASE_COLLIDING_SOURCE_PATHS')
     return contract(root, entries)
+
+
+def verify_legal_baseline(root, baseline, commit):
+    """Compare tracked legal/privacy documents to the audited immutable source.
+    New or changed legal documents fail closed. Routine code updates do not
+    require a per-release user approval. This is not a complete legal audit.
+    """
+    import re
+    def legal_tree(rev):
+        if not re.fullmatch(r'[0-9a-f]{40}',rev):
+            raise ValueError('INVALID_LEGAL_BASELINE_COMMIT')
+        raw=subprocess.run(['git','ls-tree','-r','-z',rev],cwd=root,stdout=subprocess.PIPE,check=True,timeout=60).stdout
+        found={}
+        for item in raw.split(b'\0'):
+            if not item: continue
+            meta,name=item.split(b'\t',1)
+            path=name.decode('utf-8'); leaf=path.rsplit('/',1)[-1].lower()
+            if re.match(r'^(license|licence|copying|copyright|notice|trademark|privacy|terms)(?:[._-]|$)',leaf):
+                found[path]=meta.decode('ascii')
+        return found
+    expected=legal_tree(baseline); current=legal_tree(commit)
+    if not {'LICENSE','NOTICE','TRADEMARK.md'}.issubset(expected) or expected!=current:
+        changed=sorted(k for k in set(expected)|set(current) if expected.get(k)!=current.get(k))
+        raise ValueError('LICENSE_OR_PRIVACY_REVIEW_REQUIRED: '+', '.join(changed))
+    return {'commit':baseline,'tracked_legal_files':expected}

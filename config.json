@@ -1,10 +1,11 @@
 {
   "upstream": "riponcm/GemType",
-  "revision": "b1r7",
+  "revision": "b1r8",
   "publisher_tag": "v1.1.1",
   "publisher_commit": "cb64f86ac2d8c67506db5832de07f9ff58cbeaeb",
   "default_node": "22",
   "product": "QuillRelay",
   "reviewed_electron_max": 45,
-  "minimum_electron_builder": "26.18.1"
+  "minimum_electron_builder": "26.18.1",
+  "license_baseline_commit": "b61f4c1efed330c418479ad4928b8d421379315f"
 }

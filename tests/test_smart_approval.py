@@ -9,11 +9,11 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts'))
 from source_review import contract, tracked_contract
 from cleanup_artifact import verify_artifact, verify_and_delete, selected, positive
-from build import review_identity, fingerprint, dependency_review
+from build import fingerprint, dependency_review
 from test_production import fixture
 
 
-class SmartApprovalTests(unittest.TestCase):
+class SourceContractTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name); self.entries={}
@@ -31,7 +31,6 @@ class SmartApprovalTests(unittest.TestCase):
         self.assertEqual(contract(self.root,self.entries),b)
         rec=dict(fixture(),source_contract=b)
         changed=dict(rec,commit='b'*40,desktop_version='0.2.0',release_tag='v1.1.0')
-        self.assertEqual(review_identity(rec),review_identity(changed))
         self.assertNotEqual(fingerprint(rec),fingerprint(changed))
 
     def test_code_storage_api_and_license_changes_review(self):

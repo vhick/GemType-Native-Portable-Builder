@@ -17,3 +17,7 @@ Use npm registry metadata to interpret upstream semver, stable Electron release 
 
 ## Remaining risks
 Electron support does not certify the application: upstream enables Node integration and disables context isolation in local renderers, stores API key in plaintext, and restores clipboard text only. No comprehensive renderer hardening or secret storage migration is included. A full source/security review and acceptance are required before publishing. New runtime changes can introduce new host files; CI checks named host directories only, not full registry or filesystem. Windows application execution, real Gemini calls, upgrade from actual b1r2 and publisher execution have not been performed for b1r3 in the authoring environment. This describes the original b1r3 policy. b1r4 later passed Windows CI and user functionality testing. b1r5 uses the review-boundary approval and automatic checksum/reuse policy in PRODUCTION.md. No release publication in test runs.
+
+
+## b1r8 update
+The earlier review-boundary approval is historical and no longer used. Direct production publishing is available after mandatory automated checks; see PRODUCTION.md. Manual functionality/security testing remains recommended. The original application source adapter, portable-init.js, runtime policy and self-test.js remain unchanged. The new smoke-test wrapper waits for application executable processes and retries actual directory renaming; it does not relax runtime checks. Current local tests are not live Windows validation.

@@ -1,5 +1,5 @@
 """Read-only duplicate checks and automatic reuse. No release mutations."""
-import json, os, re, shutil, subprocess, tempfile
+import hashlib, json, os, re, shutil, subprocess, tempfile
 from pathlib import Path
 from build import ROOT, WORK, DIST, read, run, retry, output, sha
 from publish_check import validate
@@ -56,6 +56,18 @@ def find_release(repo,plan):
     if not records:
         reject_bare_tag(repo,plan['tag']); return None
     if len(records)!=1 or records[0].get('draft') or MARKER not in (records[0].get('body') or ''): raise ValueError('RELEASE_TAG_COLLISION_OR_INCOMPLETE')
+    # The pinned publisher writes exact UTF-8: hash, two spaces, filename, LF.
+    # GitHub provides the uploaded checksum asset's SHA256, so the normal path
+    # can verify the exact expected bytes without downloading the file again.
+    record=records[0]
+    assets={a['name']:a for a in record['assets']}
+    digest=assets.get(plan['filename'],{}).get('digest') or ''
+    if re.fullmatch(r'sha256:[0-9a-f]{64}',digest):
+        expected=f'{digest[7:]}  {plan["filename"]}\n'.encode('utf-8')
+        if assets.get('SHA256SUMS.txt',{}).get('digest')=='sha256:'+hashlib.sha256(expected).hexdigest():
+            return verify_release(record,plan,expected)
+    # Legacy formatting: download and verify the original bytes, never ignore
+    # a digest mismatch or missing asset metadata.
     with tempfile.TemporaryDirectory() as t:
         retry(lambda:run(['gh','release','download',plan['tag'],'--repo',repo,'--pattern','SHA256SUMS.txt','--dir',t,'--clobber'],timeout=90))
         return verify_release(records[0],plan,(Path(t)/'SHA256SUMS.txt').read_bytes())
@@ -85,7 +97,6 @@ def reuse_test(repo,plan):
 def main():
     repo=os.environ['GITHUB_REPOSITORY']; plan=read(WORK/'plan.json')
     publish=os.environ.get('WANT_PUBLISH')=='true'; force=os.environ.get('FORCE_REBUILD')=='true'
-    review_ok=os.environ.get('APPROVED_REVIEW','').strip()==plan['review_id']
     if publish and os.environ['GITHUB_REF_NAME']!=os.environ['DEFAULT_BRANCH']: raise ValueError('PUBLISH_DEFAULT_BRANCH_ONLY')
     existing=find_release(repo,plan)
     if existing:
@@ -94,14 +105,12 @@ def main():
     if existing and not force: mode='skip'
     elif not force and (reused:=reuse_test(repo,plan)): mode='reuse'
     else: mode='build'
-    # An unchecked/review-blocked/forced existing release remains a test output.
-    allowed=publish and review_ok and not existing and mode!='skip'
-    if publish and not review_ok and not existing: summary('Production approval missing or changed. Building test output only; review before publishing.')
+    # A forced rebuild of an existing release remains test-only.
+    allowed=publish and not existing and mode!='skip'
     if existing and force: summary('Forced rebuild is test-only; existing release remains unchanged.')
     output('mode',mode); output('publish_allowed',str(allowed).lower())
     if reused:
         output('reused_id',reused[0]); output('reused_run',reused[1])
-    summary(f'Build identity `{plan["input_sha256"]}`\n\nReview ID `{plan["review_id"]}`\n\nDecision: {mode}; publish allowed: {allowed}.')
-    if publish and not review_ok and not existing: summary('Compare source_contract, dependency_review and major versions in BUILD-INFO.json with your last accepted package. A new source commit alone does not invalidate approval.')
+    summary(f'Build identity `{plan["input_sha256"]}`\n\nDecision: {mode}; publish allowed: {allowed}.')
 
 if __name__=='__main__': main()

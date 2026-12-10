@@ -3,7 +3,8 @@ import hashlib, json, os, re, shutil, struct, subprocess, sys, time, zipfile
 from pathlib import Path
 from urllib.request import urlopen
 from adapt import adapt
-from source_review import tracked_contract
+from source_review import tracked_contract, verify_legal_baseline
+from windows_wait import wait_for_application_exit, relocate_directory
 from runtime_policy import supported_patches, choose_runtime, choose_builder, check_source, adapt_clipboard
 ROOT=Path(__file__).resolve().parents[1]; WORK=ROOT/'work'; SRC=WORK/'source'; DIST=ROOT/'dist'; EVID=ROOT/'evidence'
 CFG=json.loads((ROOT/'config.json').read_text(encoding='utf-8')); NAME=CFG['product']; PUB=CFG['publisher_commit']
@@ -107,8 +108,9 @@ def smoke(stage):
         if not r.get('ok'): raise ValueError('WINDOWS_SMOKE_FAILED: '+str(r))
         for actual in r['paths'].values():
             if not Path(actual).resolve().is_relative_to((folder/'Data').resolve()): raise ValueError('PATH_ESCAPE')
+        wait_for_application_exit(folder, NAME+'.exe')
         results.append(r)
-    launch(a,'write'); launch(a,'read'); a.rename(b); launch(b,'read')
+    launch(a,'write'); launch(a,'read'); relocate_directory(a,b); launch(b,'read')
     # Real drive-letter alias where available. Windows may resolve physical path.
     drive=next((c+':' for c in 'ZYXWVUTSRQP' if not Path(c+':/').exists()),None)
     if not drive: raise ValueError('NO_FREE_DRIVE_FOR_RELOCATION_TEST')
@@ -182,15 +184,16 @@ def dependency_review(lock):
         result[name]={'family':family,'source':source,'metadata':{k:p[k] for k in ('name','license','hasInstallScript','hasShrinkwrap','bin','os','cpu','libc','optional','devOptional','inBundle','link') if k in p}}
     return result
 
-def review_identity(rec):
-    # Exact source commit remains in input_sha256, not the compatibility boundary.
-    return fingerprint({'source_contract':rec['source_contract'],'desktop_major':version(rec['desktop_version'])[0],'release_major':version(rec['release_tag'])[0],'builder_files':rec['builder_files'],'repository':rec['builder_repository'],'electron_major':version(rec['electron'])[0],'packager_major':version(rec['electron_builder'])[0],'node_major':version(rec['node'])[0],'npm_major':version(rec['npm'])[0],'dependency_review':rec['dependency_review']})
 
 def prepare():
     if os.name!='nt': raise ValueError('Windows runner required')
     rec=read(WORK/'source.json'); d=SRC/'desktop'; original=read(d/'package.json');
     # Review pristine tracked files before modifying or executing upstream code.
     rec['source_contract']=tracked_contract(SRC)
+    baseline=CFG['license_baseline_commit']
+    if rec['commit']!=baseline:
+        retry(lambda:run(['git','fetch','--depth=1','--no-tags','origin',baseline],SRC,timeout=180))
+    rec['legal_baseline']=verify_legal_baseline(SRC,baseline,rec['commit'])
     # Preserve upstream tracked source before modifications.
     run(['git','archive','--format=zip','-o',WORK/'upstream-source.zip',rec['commit']],SRC)
     for f in ['LICENSE','NOTICE','TRADEMARK.md']: shutil.copy2(SRC/f,d/f)
@@ -213,11 +216,10 @@ def prepare():
     # Only actual selected inputs determine duplicate identity, not changing support metadata.
     identity={k:v for k,v in rec.items() if k!='runtime_policy'}
     rec['input_sha256']=fingerprint(identity); rec['input_id']=rec['input_sha256'][:16]
-    rec['review_id']=review_identity(rec)
     rec['tag']=f'portable-v{rec["desktop_version"]}-{CFG["revision"]}-native-{rec["input_sha256"]}'
     rec['filename']=f'{NAME}-{rec["desktop_version"]}-{CFG["revision"]}-native-x64-{rec["input_id"]}.zip'
     write(WORK/'plan.json',rec); write(EVID/'plan.json',rec)
-    for k in ('tag','input_id','input_sha256','review_id','filename'): output(k,rec[k])
+    for k in ('tag','input_id','input_sha256','filename'): output(k,rec[k])
     print('Compatibility source contract SHA256:',fingerprint(rec['source_contract']))
     print('Dependency compatibility SHA256:',fingerprint(rec['dependency_review']))
 
@@ -246,7 +248,7 @@ def build():
     rec['supported_electron_latest']=latest_electron()
     ev=version(rec['electron']); rec['runtime_supported']=rec['supported_electron_latest'].get(str(ev[0]))==rec['electron']
     if not rec['runtime_supported']: raise ValueError('ELECTRON_PATCH_CHANGED_DURING_BUILD: start a fresh run')
-    rec['validation']={'upstream_unit_tests':True,'windows_smoke':True,'path_relocation':True,'host_named_path_snapshot':True,'clipboard_roundtrip':True,'renderer_ipc':True,'manual_full_runtime':'required','signing':'unsigned'}
+    rec['validation']={'upstream_unit_tests':True,'windows_smoke':True,'path_relocation':True,'host_named_path_snapshot':True,'clipboard_roundtrip':True,'renderer_ipc':True,'manual_full_runtime':'not_automated','signing':'unsigned'}
     rec['tag']=f'portable-v{rec["desktop_version"]}-{CFG["revision"]}-native-{rec["input_sha256"]}'
     # Complete corresponding source: pristine tracked upstream, changed files, lock, builder scripts.
     sourcepack=WORK/'corresponding'; sourcepack.mkdir(); shutil.copy2(WORK/'upstream-source.zip',sourcepack/'upstream-source.zip')
@@ -261,8 +263,8 @@ def build():
     shutil.copy2(ROOT/'docs'/'USER-GUIDE.md',stage/'READ-ME.md'); write(stage/'BUILD-INFO.json',rec)
     shutil.copy2(EVID/'runtime.json',stage/'WINDOWS-SMOKE.json'); DIST.mkdir(exist_ok=True)
     dest=DIST/rec['filename']; zip_tree(dest,stage,[p for p in stage.rglob('*') if p.is_file()])
-    write(EVID/'build-info.json',rec); shutil.copy2(lock,EVID/'package-lock.json'); (DIST/'SHA256SUMS.txt').write_bytes(f'{sha(dest)}  {dest.name}\n'.encode()); print('APPROVAL SHA256:',sha(dest)); output('sha256',sha(dest))
+    write(EVID/'build-info.json',rec); shutil.copy2(lock,EVID/'package-lock.json'); (DIST/'SHA256SUMS.txt').write_bytes(f'{sha(dest)}  {dest.name}\n'.encode()); print('PACKAGE SHA256:',sha(dest)); output('sha256',sha(dest))
     if os.getenv('GITHUB_STEP_SUMMARY'):
-        with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as f:f.write(f'### Native test package\nDesktop {rec["desktop_version"]}; upstream {rec["release_tag"]}; Electron {rec["electron"]}; supported latest patch: {rec["runtime_supported"]}\n\nSHA256: `{sha(dest)}`\n\nReview ID: `{rec["review_id"]}`. See docs/PRODUCTION.md before approving.\n')
+        with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as f:f.write(f'### Native test package\nDesktop {rec["desktop_version"]}; upstream {rec["release_tag"]}; Electron {rec["electron"]}; supported latest patch: {rec["runtime_supported"]}\n\nSHA256: `{sha(dest)}`\n\nAll automated build checks passed. See docs/ACCEPTANCE.md for additional manual tests.\n')
 
 if __name__=='__main__': {'resolve':resolve,'prepare':prepare,'build':build}[sys.argv[1]]()

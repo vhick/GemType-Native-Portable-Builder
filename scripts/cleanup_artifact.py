@@ -5,7 +5,7 @@ import os
 import re
 import subprocess
 import time
-from build import ROOT, run, retry, read
+from build import ROOT, run, read
 from release_state import gh_json, find_release, trusted_run, summary
 
 
@@ -45,7 +45,7 @@ def selected():
     return repo, endpoint, aid
 
 
-def verify_and_delete(repo, endpoint, plan, digest):
+def verify_published(repo, plan, digest):
     # Release metadata/digests can be briefly delayed. Bounded retry; no deletion
     # unless the managed release has the exact accepted ZIP and checksum.
     for attempt in range(3):
@@ -57,13 +57,40 @@ def verify_and_delete(repo, endpoint, plan, digest):
             if attempt == 2:
                 raise
             time.sleep(5 * (attempt + 1))
-    retry(lambda: run(['gh', 'api', '--method', 'DELETE', endpoint], timeout=60))
+
+
+def delete_verified_artifact(endpoint):
+    # Publication is already verified. A failed deletion must not make a
+    # valid release look like a failed publish; retain the short-lived artifact.
+    # Retry transient errors and handle an already-deleted artifact idempotently.
+    for attempt in range(3):
+        try:
+            run(['gh', 'api', '--method', 'DELETE', endpoint], timeout=60)
+            return True
+        except (OSError, subprocess.SubprocessError) as e:
+            try:
+                check=subprocess.run(['gh','api',endpoint],capture_output=True,text=True,
+                                     encoding='utf-8',errors='replace',timeout=60)
+                if check.returncode and re.search(r'HTTP 404\b',check.stderr,re.I):
+                    return True
+            except (OSError, subprocess.SubprocessError):
+                pass
+            if attempt < 2:
+                time.sleep(2**attempt)
+            else:
+                summary(f'::warning::Release verified; artifact cleanup could not complete ({type(e).__name__}). Artifact expires by its retention policy; delete manually if needed.')
+                return False
+
+
+def verify_and_delete(repo, endpoint, plan, digest):
+    verify_published(repo, plan, digest)
+    return delete_verified_artifact(endpoint)
 
 
 def main():
     import sys
-    repo, endpoint, aid = selected()
     if sys.argv[1] == 'preflight':
+        repo, endpoint, aid = selected()
         summary(f'Verified artifact handoff ID {aid}.')
     elif sys.argv[1] == 'cleanup':
         # Only a trusted script-generated receipt from publish_check, never an
@@ -71,8 +98,16 @@ def main():
         receipt = read(ROOT / 'publish-receipt.json')
         if receipt['tag'] != os.environ['EXPECTED_TAG'] or receipt['digest'] != os.environ['EXPECTED_SHA']:
             raise ValueError('PUBLISH_RECEIPT_MISMATCH')
-        verify_and_delete(repo, endpoint, receipt, receipt['digest'])
-        summary(f'Published release `{receipt["tag"]}` verified. Consumed Actions artifact {aid} deleted.')
+        # Verify publication first. If the separate cleanup ownership check
+        # fails, do not delete anything and do not misreport the verified release.
+        verify_published(os.environ['GITHUB_REPOSITORY'],receipt,receipt['digest'])
+        try:
+            repo, endpoint, aid = selected()
+        except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as e:
+            summary(f'::warning::Published release `{receipt["tag"]}` verified; artifact cleanup ownership check unavailable or failed ({type(e).__name__}). No deletion attempted. Artifact expires automatically.')
+            return
+        deleted=delete_verified_artifact(endpoint)
+        summary(f'Published release `{receipt["tag"]}` verified. Consumed Actions artifact {aid} '+('deleted.' if deleted else 'not deleted; see cleanup warning.'))
     else:
         raise ValueError('UNKNOWN_CLEANUP_MODE')
 
