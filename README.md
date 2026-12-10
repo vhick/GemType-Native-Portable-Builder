@@ -1,6 +1,9 @@
-# QuillRelay — Native Windows builder (GemType-derived), b1r1
+# QuillRelay — Native Windows builder (GemType-derived), b1r2
 
 Independent modified build based on GemType by Ripon Chandra Malo (Matily), https://github.com/riponcm/GemType. Not official or endorsed. Windows x64 only; no installer or launcher. This kit is a source-based first implementation, not a Windows-certified build. The current upstream Electron 33 runtime is EOL; production publishing is intentionally blocked until a supported, fully patched version within the upstream declared dependencies can be built and accepted. Do not use an EOL test build with real credentials or sensitive text.
+
+## b1r2 — Windows UTF-8 fix
+Fixes the b1r1 regression fixture encoding failure (Windows code page 1252, byte 0x97). All Python pathlib text I/O explicitly uses UTF-8; workflow enables Python UTF-8 mode and treats implicit encoding warnings during tests as errors. No portability or publisher checks are disabled. For an existing builder repository, extract this kit directly over the existing files, commit and push, then start a fresh test run.
 
 ## GitHub Desktop (first run)
 1. Extract this kit into a new empty folder. In GitHub Desktop choose File > New repository; choose the folder's parent and the folder name (or use File > Add local repository and create a repository there when offered). Ensure `.github/workflows/native.yml` is at the repo root, not inside another folder.

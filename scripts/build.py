@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.request import urlopen
 from adapt import adapt
 ROOT=Path(__file__).resolve().parents[1]; WORK=ROOT/'work'; SRC=WORK/'source'; DIST=ROOT/'dist'; EVID=ROOT/'evidence'
-CFG=json.loads((ROOT/'config.json').read_text()); NAME=CFG['product']; PUB=CFG['publisher_commit']
+CFG=json.loads((ROOT/'config.json').read_text(encoding='utf-8')); NAME=CFG['product']; PUB=CFG['publisher_commit']
 
 def run(args,cwd=ROOT,capture=False,timeout=180,env=None):
     args=[str(x) for x in args]
@@ -58,7 +58,7 @@ def resolve():
     if pm and not pm.startswith('npm@'): raise ValueError('PACKAGE_MANAGER_REVIEW_REQUIRED')
     n=p.get('engines',{}).get('node') or CFG['default_node']
     for path in [d/'.nvmrc',d/'.node-version',SRC/'.nvmrc',SRC/'.node-version']:
-        if path.is_file(): n=path.read_text().strip(); break
+        if path.is_file(): n=path.read_text(encoding='utf-8').strip(); break
     if not re.fullmatch(r'[0-9v.xX*<>=~^ |.-]+',n): raise ValueError('NODE_RANGE_REVIEW_REQUIRED')
     rec={'repository':CFG['upstream'],'release_tag':tag,'commit':commit,'desktop_version':p['version'],'declared_dependencies':dep,'node_request':n,'package_manager':pm,'publisher_commit':PUB,'revision':CFG['revision'],'builder_repository':os.environ['GITHUB_REPOSITORY']}
     write(WORK/'source.json',rec); output('node',n)

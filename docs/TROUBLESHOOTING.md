@@ -1,4 +1,5 @@
 # Troubleshooting
+- `UnicodeDecodeError` with byte `0x97` during builder regression checks: b1r1 wrote a fixture using the Windows locale rather than UTF-8. Update to b1r2, commit and push, then start a new workflow run. Do not skip the regression tests or use lossy decoding.
 - `NO_STABLE_RELEASE` / API failures: retry later; check repository and GitHub API status. No fallback to moving main.
 - `ADAPTER_DRIFT`, `MANIFEST_DRIFT`, `NEW_STORAGE_OR_INTEGRATION_REVIEW_REQUIRED`: inspect the newly tagged main.js, UI and manifest; adapt exact anchors only after reviewing startup storage and new child processes. Keep earlier releases.
 - `UNVERIFIED_NPM_SOURCE`, `LOCK_FORMAT_UNSUPPORTED`, `NPM_VERSION_REVIEW_REQUIRED`: review dependency source/integrity and toolchain declarations; do not bypass. npm lock may be newly generated if upstream does not provide one. If Node engines change, resolver uses declaration; unsupported versions fail for manual review.

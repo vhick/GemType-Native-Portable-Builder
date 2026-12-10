@@ -18,6 +18,8 @@ on:
         description: Manual portability, upgrade, license and security checks completed
         type: boolean
         default: false
+env:
+  PYTHONUTF8: "1"
 permissions:
   contents: read
 concurrency:
@@ -36,7 +38,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Builder regression checks
-        run: python -m unittest discover -s tests -v
+        run: python -X warn_default_encoding -W error::EncodingWarning -m unittest discover -s tests -v
       - name: Resolve stable source and Node requirement
         id: source
         env:
