@@ -1,14 +1,14 @@
-# QuillRelay — Native Windows builder (GemType-derived), b1r6
+# QuillRelay — Native Windows builder (GemType-derived), b1r7
 
 Independent modified build based on GemType by Ripon Chandra Malo (Matily), https://github.com/riponcm/GemType. Not endorsed by upstream. Windows x64, actual application EXE, no launcher or installer. b1r4 is the December 10, 2026 user-confirmed working build/functionality baseline; host filesystem containment was explicitly confirmed on b1r2. b1r6 is based on the b1r5 consolidated kit. It changes source approval and artifact/release orchestration, not the application storage or clipboard adapters. Local synthetic tests are not live Windows/publishing verification.
 
 ## Update your existing GitHub Desktop repository
 1. Back up the working builder and application, including Data. Extract this consolidated kit.
 2. Open the existing GemType-Native-Portable-Builder repository in GitHub Desktop. Press Ctrl+Shift+F. Copy all extracted files directly into the repository root, replacing existing files. Keep `.git` intact. Include `.gitattributes` and `.github/workflows/native.yml`.
-3. Commit with summary `b1r6 - Smart approval and storage optimization`. Click **Push origin**. Check that `config.json` says `b1r6` on GitHub.
+3. Commit with summary `b1r7 - Release checksum compatibility fix`. Click **Push origin**. Check that `config.json` says `b1r7` on GitHub.
 4. Open Actions > Native Windows build and publish > Run workflow. Select the default branch; leave both `publish` and `force_rebuild` unchecked. Start a new run, not a rerun of an old revision.
 5. Download `native-validated-<build ID>` (or follow the existing artifact link in Summary if reused). The only artifact contains the Native ZIP and SHA256SUMS.txt. No separate evidence artifact: BUILD-INFO.json, WINDOWS-SMOKE.json and corresponding source/lockfile are inside the application ZIP. Extract in a new writable folder, launch `QuillRelay.exe` directly. Complete docs/ACCEPTANCE.md, including b1r4 Data migration, host containment and real functionality tests.
-6. Copy the **Review ID** from the successful run Summary, not the Build identity or ZIP digest. In Settings > Secrets and variables > Actions > Variables, create or edit repository variable `NATIVE_APPROVED_REVIEW` using that value. Save. A b1r5 approval is not valid for b1r6. This variable is not a secret or credential.
+6. Copy the **Review ID** from the successful run Summary, not the Build identity or ZIP digest. In Settings > Secrets and variables > Actions > Variables, create or edit repository variable `NATIVE_APPROVED_REVIEW` using that value. Save. A b1r6 approval is not valid for b1r7 because the builder fingerprint changed. This variable is not a secret or credential.
 7. Start another fresh workflow with `publish` checked, `force_rebuild` unchecked. A compatible, exact existing test artifact is downloaded directly by the publisher (no new transfer upload). If absent, a fresh validated package is transferred through a one-day temporary artifact. After release verification, the consumed artifact is deleted automatically. Confirm the ZIP and SHA256SUMS.txt in Releases. See docs/PRODUCTION.md.
 
 ## First-time GitHub Desktop setup
@@ -41,3 +41,7 @@ The b1r4 portable-init.js, adapt.py, runtime_policy.py, self-test.js and icons r
 - `scripts/adapt.py`, `scripts/runtime_policy.py`, `scripts/portable-init.js`, `scripts/self-test.js`: preserved runtime implementation.
 - `docs/PRODUCTION.md`, `docs/ACCEPTANCE.md`, `docs/TROUBLESHOOTING.md`: maintenance and setup.
 - Local synthetic tests: `python -X warn_default_encoding -W error::EncodingWarning -m unittest discover -s tests -v`.
+
+## b1r7 checksum compatibility fix
+
+The b1r6 production run 48502032994 successfully published its release, but the final verification rejected the downloaded checksum file format. The log does not show the actual file bytes. The pinned publisher source explicitly writes one space and LF; CRLF, extra whitespace or another conventional variant is possible but unconfirmed. b1r7 accepts conventional single-entry SHA-256 formats while still requiring exact filename, original checksum asset size and digest, package digest, release ownership and the accepted package digest before cleanup. Unexpected content is reported using a bounded escaped byte preview. See docs/TROUBLESHOOTING.md for recovering the already published b1r6 release without another build. Local regression suite: 39 tests; live b1r7 cleanup remains unverified.

@@ -32,3 +32,16 @@ If `test_native_storage_unchanged` reports `7dec1cb7...` instead of `5f8c3c18...
 - `PUBLISHED_RELEASE_DIGEST_MISMATCH`, `RELEASE_CHANGED_SINCE_BUILD`: leave artifact intact; inspect release and compare exact checksum. Do not overwrite.
 - Cleanup API denied or interrupted: the release may already be valid. Check release assets and digest, then delete only the consumed artifact via its original workflow run if needed. Old artifacts are not swept automatically.
 - Reused test artifact: find its link in the run Summary; there is no new artifact on the current run.
+
+## b1r7 — recover an already published b1r6 release
+
+Do not rebuild or overwrite the release merely to recover a retained artifact. Open the published release and download its application ZIP and SHA256SUMS.txt. In PowerShell, from the download directory:
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\QuillRelay-0.1.5-b1r6-native-x64-579054dc8e1a2dec.zip'
+Get-Content -LiteralPath '.\SHA256SUMS.txt'
+```
+
+The accepted ZIP digest recorded in run 48502032994 is `18a1e30c6fc91bb77a103a4c7639d026863f097bb7b5a235e1e4b3d38dd0a9b7`. Verify the release checksum lists the exact same filename and digest and the downloaded ZIP independently hashes to that digest (case insensitive). Only then delete the consumed artifact `native-validated-579054dc8e1a2dec` (ID 16379477523) from the original test run 48500073198, using the artifact delete control. Do not delete the release, tag, or unrelated artifacts. If anything differs, retain both and investigate. The original failed run will stay failed; no need to rerun it.
+
+For later builds, install b1r7 through GitHub Desktop. Its full builder fingerprint changes, so a new Review ID is needed after a new test. It creates a new b1r7 build identity; it does not retroactively rename, overwrite, or clean up b1r6 releases. To conserve storage, you may defer the b1r7 test until the next upstream update. For an unexpected checksum error, upload the actual release SHA256SUMS.txt and log. Do not disable integrity checks.

@@ -16,19 +16,35 @@ def summary(text):
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as f: f.write(text+'\n')
     print(text,flush=True)
 
+def parse_release_checksum(sums, filename):
+    # Only one exact filename and one SHA-256 digest. Accept conventional
+    # text/binary separators, optional UTF-8 BOM and LF/CRLF endings. Do not
+    # normalize the bytes used for GitHub's checksum-file asset digest.
+    if not isinstance(sums, bytes) or len(sums) > 4096:
+        raise ValueError('RELEASE_CHECKSUM_FORMAT: invalid checksum file size/type')
+    pattern = (rb'(?:\xef\xbb\xbf)?([0-9a-fA-F]{64})[ \t]+(?:\*)?'
+               + re.escape(filename.encode('utf-8')) + rb'(?:\r?\n)?')
+    match = re.fullmatch(pattern, sums)
+    if not match:
+        # ASCII repr prevents embedded control characters from affecting logs.
+        raise ValueError(f'RELEASE_CHECKSUM_FORMAT: expected one entry for {filename!r}; '
+                         f'bytes={len(sums)}, observed={sums[:256]!r}')
+    return match[1].decode('ascii').lower()
+
+
 def verify_release(record,plan,sums):
     if record.get('draft') or record.get('prerelease') or MARKER not in (record.get('body') or '') or record.get('tag_name')!=plan['tag']: raise ValueError('RELEASE_TAG_COLLISION_OR_INCOMPLETE')
     assets=record['assets']; by={a['name']:a for a in assets}
     if len(assets)!=2 or set(by)!={plan['filename'],'SHA256SUMS.txt'}: raise ValueError('RELEASE_ASSET_SET_MISMATCH')
-    # Shared publisher v1.1.1 emits ONE ASCII space and LF; local test sums use two.
-    m=re.fullmatch(rb'([0-9a-f]{64}) '+re.escape(plan['filename'].encode())+rb'\n',sums)
-    if not m: raise ValueError('RELEASE_CHECKSUM_FORMAT')
     import hashlib
-    for name,digest in [(plan['filename'],m[1].decode()),('SHA256SUMS.txt',hashlib.sha256(sums).hexdigest())]:
-        a=by[name]
-        if a.get('state')!='uploaded' or a.get('size',0)<=0 or a.get('digest')!='sha256:'+digest: raise ValueError('RELEASE_ASSET_DIGEST_MISMATCH_OR_UNAVAILABLE')
-    if by['SHA256SUMS.txt']['size']!=len(sums): raise ValueError('RELEASE_CHECKSUM_SIZE_MISMATCH')
-    return m[1].decode()
+    # Verify the original checksum file bytes first, regardless of text format.
+    checksum_asset=by['SHA256SUMS.txt']
+    if checksum_asset.get('size')!=len(sums): raise ValueError('RELEASE_CHECKSUM_SIZE_MISMATCH')
+    if checksum_asset.get('state')!='uploaded' or checksum_asset.get('size',0)<=0 or checksum_asset.get('digest')!='sha256:'+hashlib.sha256(sums).hexdigest(): raise ValueError('RELEASE_ASSET_DIGEST_MISMATCH_OR_UNAVAILABLE')
+    digest=parse_release_checksum(sums, plan['filename'])
+    package=by[plan['filename']]
+    if package.get('state')!='uploaded' or package.get('size',0)<=0 or package.get('digest')!='sha256:'+digest: raise ValueError('RELEASE_ASSET_DIGEST_MISMATCH_OR_UNAVAILABLE')
+    return digest
 
 def reject_bare_tag(repo,tag):
     r=subprocess.run(['gh','api',f'repos/{repo}/git/ref/tags/{tag}'],capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=60)
